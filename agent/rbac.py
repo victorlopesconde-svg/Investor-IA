@@ -1,70 +1,76 @@
 """
 rbac.py
-Módulo RBAC — Role-Based Access Control (Pilar 4 — Ciber).
-Define roles, permissões e middleware FastAPI para autorização.
+Quem pode usar o quê (Pilar 4 — Ciber).
+
+Regra do produto: tudo que usa IA é exclusivo de assinantes (Pro e Elite); o resto é gratuito para
+quem tem conta. A permissão "ia" é a única que separa os planos; Pro e Elite diferem na cota.
 """
-from fastapi import HTTPException, Depends, Request
-from typing import Callable
 import logging
+from typing import Callable
+
+from fastapi import HTTPException, Request
+
+from erros import AssinaturaNecessaria
 
 logger = logging.getLogger(__name__)
 
-# ── Definição de Roles e Permissões ───────────────────────────────────────────
-# Cada role mapeia para uma lista de permissões.
-# "*" = acesso total (wildcard).
-ROLES: dict[str, list[str]] = {
-    "admin": ["*"],
-    "elite": [
-        "chat", "analysis", "backtesting", "research",
-        "alerts", "settings", "pages", "compare", "magic_formula", "api"
-    ],
-    "pro": [
-        "chat", "analysis", "backtesting", "research",
-        "alerts", "settings", "pages", "compare", "magic_formula",
-    ],
-    "free": ["chat", "analysis", "settings"],
-    "viewer": ["chat"],
-}
-
 DEFAULT_ROLE = "free"
 
+_GRATUITAS = {
+    "analysis", "backtesting", "magic_formula", "compare", "insights", "market",
+    "alerts", "portfolio", "settings", "conversations",
+}
 
-def check_permission(role: str, permission: str) -> bool:
-    """
-    Verifica se uma role possui a permissão solicitada.
-    Retorna True se autorizado, False caso contrário.
-    """
-    perms = ROLES.get(role, [])
-    if "*" in perms:
-        return True
-    return permission in perms
+ROLES: dict[str, set[str]] = {
+    "admin": {"*"},
+    "elite": _GRATUITAS | {"ia"},
+    "pro": _GRATUITAS | {"ia"},
+    "free": _GRATUITAS,
+}
+
+
+def check_permission(plano: str, permission: str) -> bool:
+    permissoes = ROLES.get(plano, set())
+    return "*" in permissoes or permission in permissoes
+
+
+def _usuario(request: Request) -> dict:
+    # Preenchido por get_current_user (api.py), que deve vir ANTES na assinatura da rota.
+    user = getattr(request.state, "current_user", None)
+    if not user:
+        raise HTTPException(status_code=401, detail="Faça login para continuar.")
+    return user
 
 
 def require_permission(permission: str) -> Callable:
-    """
-    FastAPI Dependency factory.
-    Uso: Depends(require_permission("chat"))
+    """Uso: Depends(require_permission("alerts")). Vale para recursos gratuitos e de administração."""
+    if permission == "ia":
+        raise ValueError("Para rotas com IA use Depends(exigir_ia), que também confere a cota.")
 
-    Lê o usuário autenticado (já injetado por get_current_user)
-    e verifica se a role dele tem a permissão solicitada.
-    """
-    def _check(request: Request):
-        # O get_current_user já deve ter sido executado e populado request.state
-        # Mas como usamos Depends em cadeia, recebemos o user como estado
-        user = getattr(request.state, "current_user", None)
-        if not user:
-            raise HTTPException(status_code=401, detail="Usuário não autenticado.")
-
-        role = user.get("role") or DEFAULT_ROLE
-        if not check_permission(role, permission):
-            logger.warning(
-                "[RBAC] Acesso NEGADO: user=%s role=%s permission=%s",
-                user.get("client_id", "?"), role, permission,
-            )
-            raise HTTPException(
-                status_code=403,
-                detail=f"Acesso negado. Sua role '{role}' não possui permissão para '{permission}'.",
-            )
+    def _check(request: Request) -> dict:
+        user = _usuario(request)
+        if not check_permission(user["plano"], permission):
+            logger.warning("[RBAC] Acesso negado: user=%s plano=%s permissao=%s", user.get("client_id"), user["plano"], permission)
+            raise HTTPException(status_code=403, detail="Você não tem permissão para acessar este recurso.")
         return user
 
     return _check
+
+
+def exigir_assinatura(request: Request) -> dict:
+    """Só para assinantes, sem gastar cota: reabrir um relatório já feito, por exemplo."""
+    user = _usuario(request)
+    if not check_permission(user["plano"], "ia"):
+        raise AssinaturaNecessaria()
+    return user
+
+
+def exigir_ia(request: Request) -> dict:
+    """
+    Trava de TODA rota que usa IA: exige assinatura ativa (402) e saldo de cota (429).
+    Ela roda antes do corpo da rota, então quem não assina não gera custo nenhum.
+    """
+    user = exigir_assinatura(request)
+    from token_manager import verificar_cota
+    verificar_cota(user["client_id"], user["plano"])
+    return user

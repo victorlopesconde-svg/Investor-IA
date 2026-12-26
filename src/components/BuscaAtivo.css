@@ -1,0 +1,10 @@
+/* Busca por código do ativo. Prefixo: busca- */
+.busca { display: flex; flex-direction: column; gap: 12px; }
+.busca-linha { display: flex; flex-wrap: wrap; gap: 14px; align-items: flex-start; }
+.busca-codigo { width: 190px; }
+.busca-codigo input { text-transform: uppercase; font-weight: 700; }
+.busca-linha > .ui-botao { margin-top: 26px; min-height: 45px; }
+@media (max-width: 900px) {
+  .busca-linha > * { flex: 1 1 100%; width: auto; }
+  .busca-linha > .ui-botao { margin-top: 0; }
+}

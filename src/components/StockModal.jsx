@@ -1,199 +1,109 @@
-import React, { useEffect, useState } from 'react';
-import {
-  X, ExternalLink, TrendingUp, TrendingDown,
-  BarChart3, Landmark, DollarSign, Activity,
-} from 'lucide-react';
+import { ArrowRight, ExternalLink } from 'lucide-react';
+import { useEffect } from 'react';
+import { Link } from 'react-router-dom';
+import { recursoDaRota } from '../config/recursos';
+import { useBusca } from '../hooks/useBusca';
+import { api } from '../lib/api';
+import { data as formatarData } from '../lib/formato';
+import Janela from './Janela';
+import { Carregando, Falha } from './ui';
 import './StockModal.css';
 
-/* ── Configuração dos indicadores ── */
-const CARDS = [
-  { key: 'pl',           label: 'P/L',          desc: 'Preço / Lucro',                  group: 'valuation' },
-  { key: 'pvp',          label: 'P/VP',          desc: 'Preço / Val. Patrimonial',       group: 'valuation' },
-  { key: 'ev_ebitda',    label: 'EV/EBITDA',     desc: 'Enterprise Value / EBITDA',      group: 'valuation' },
-  { key: 'roe',          label: 'ROE',            desc: 'Retorno sobre Patrimônio',       group: 'rentabilidade' },
-  { key: 'roa',          label: 'ROA',            desc: 'Retorno sobre Ativos',           group: 'rentabilidade' },
-  { key: 'margem_liquida', label: 'Margem Líq.',  desc: 'Margem Líquida',                group: 'rentabilidade' },
-  { key: 'margem_bruta', label: 'Margem Bruta',   desc: 'Margem Bruta',                  group: 'rentabilidade' },
-  { key: 'dividend_yield', label: 'Div. Yield',   desc: 'Dividend Yield anual',          group: 'dividendos' },
-  { key: 'market_cap',   label: 'Market Cap',     desc: 'Capitalização de Mercado',      group: 'resultado' },
-  { key: 'receita',      label: 'Receita',        desc: 'Receita Total anual',           group: 'resultado' },
-  { key: 'lucro_liquido', label: 'Lucro Líq.',    desc: 'Lucro Líquido anual',           group: 'resultado' },
-  { key: 'ebitda',       label: 'EBITDA',         desc: 'EBITDA anual',                  group: 'resultado' },
-  { key: 'divida_bruta', label: 'Dívida Bruta',   desc: 'Dívida Bruta total',            group: 'divida' },
-  { key: 'caixa',        label: 'Caixa',          desc: 'Caixa e equivalentes',          group: 'divida' },
-  { key: 'beta',         label: 'Beta',           desc: 'Volatilidade vs. índice',       group: 'risco' },
+/** Cada número com a pergunta que ele responde: a ficha serve também para quem está começando. */
+const GRUPOS = [
+  ['Preço', [
+    ['pl', 'P/L', 'Anos de lucro para pagar o preço'],
+    ['pvp', 'P/VP', 'Preço em relação ao patrimônio'],
+    ['ev_ebitda', 'EV/EBITDA', 'Valor com dívida ÷ geração de caixa'],
+  ]],
+  ['Rentabilidade', [
+    ['roe', 'ROE', 'Lucro sobre o patrimônio'],
+    ['roa', 'ROA', 'Lucro sobre tudo o que ela tem'],
+    ['margem_liquida', 'Margem líquida', 'Lucro para cada R$ 100 vendidos'],
+    ['margem_bruta', 'Margem bruta', 'Sobra depois do custo do produto'],
+  ]],
+  ['Tamanho e resultado', [
+    ['market_cap', 'Valor de mercado', 'Preço de todas as ações'],
+    ['receita', 'Receita', 'Vendas em 12 meses'],
+    ['lucro_liquido', 'Lucro líquido', 'Em 12 meses'],
+    ['ebitda', 'EBITDA', 'Geração de caixa em 12 meses'],
+  ]],
+  ['Dívida, dividendos e risco', [
+    ['divida_bruta', 'Dívida bruta', 'Tudo o que ela deve'],
+    ['caixa', 'Caixa', 'Dinheiro disponível'],
+    ['dividend_yield', 'Dividend yield', 'Dividendos ÷ preço'],
+    ['beta', 'Beta', 'Quanto balança perto do mercado'],
+  ]],
 ];
 
-const GROUP_LABEL = {
-  valuation:     { label: 'Valuation',       icon: BarChart3 },
-  rentabilidade: { label: 'Rentabilidade',   icon: Activity },
-  dividendos:    { label: 'Dividendos',      icon: DollarSign },
-  resultado:     { label: 'Resultado',       icon: Landmark },
-  divida:        { label: 'Endividamento',   icon: Landmark },
-  risco:         { label: 'Risco',           icon: Activity },
-};
-
-function formatDate(dateStr) {
-  if (!dateStr) return '';
-  try {
-    return new Date(dateStr).toLocaleDateString('pt-BR', {
-      day: '2-digit', month: 'short', year: 'numeric',
-    });
-  } catch {
-    return dateStr;
-  }
-}
+const temDado = (v) => v && v !== '—' && v !== 'N/A';
 
 export default function StockModal({ ticker, onClose }) {
-  const [data, setData]       = useState(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError]     = useState(null);
-
-  useEffect(() => {
-    if (!ticker) return;
-    setLoading(true);
-    setError(null);
-    setData(null);
-
-    const token = localStorage.getItem('investoria_token');
-    fetch(`/api/acao/${ticker}`, {
-      headers: { 'Authorization': `Bearer ${token}` }
-    })
-      .then(r => {
-        if (!r.ok) throw new Error(`Dados indisponíveis para ${ticker}`);
-        return r.json();
-      })
-      .then(d => { setData(d); setLoading(false); })
-      .catch(e => { setError(e.message); setLoading(false); });
-  }, [ticker]);
-
-  /* Fecha ao pressionar Esc */
-  useEffect(() => {
-    const handler = (e) => { if (e.key === 'Escape') onClose(); };
-    window.addEventListener('keydown', handler);
-    return () => window.removeEventListener('keydown', handler);
-  }, [onClose]);
-
-  const ind = data?.indicadores || {};
-  const positivo = ind.variacao_positiva;
-
-  /* ── Organiza cards por grupo ── */
-  const groups = {};
-  CARDS.forEach(c => {
-    if (!groups[c.group]) groups[c.group] = [];
-    groups[c.group].push(c);
-  });
+  const { dados, error, executar } = useBusca((sinal, t) => api(`/api/acao/${encodeURIComponent(t)}`, { sinal }));
+  useEffect(() => { executar(ticker); }, [executar, ticker]);
+  const ind = dados?.indicadores;
+  const noticias = dados?.fatos_relevantes || [];
+  const continuar = ['/preco-justo', '/analise-tecnica', '/insights', '/dois-lados'].map(recursoDaRota);
 
   return (
-    <div className="sm-overlay" onClick={onClose}>
-      <div className="sm-panel" onClick={e => e.stopPropagation()}>
-
-        {/* ── Header ── */}
-        <div className="sm-header">
-          <div className="sm-header-left">
-            <span className="sm-ticker-badge">{ticker}</span>
-            {loading
-              ? <div className="sm-skeleton sm-skeleton-name" />
-              : <h2 className="sm-company-name">{ind.nome || ticker}</h2>
-            }
-            {!loading && ind.setor && ind.setor !== '—' && (
-              <span className="sm-sector">{ind.setor}</span>
-            )}
-          </div>
-
-          <div className="sm-header-right">
-            {!loading && (
-              <div className="sm-price-block">
-                <span className="sm-price">{ind.preco_atual}</span>
-                {ind.variacao_dia && ind.variacao_dia !== '—' && (
-                  <span className={`sm-variation ${positivo ? 'positive' : 'negative'}`}>
-                    {positivo ? <TrendingUp size={13} /> : <TrendingDown size={13} />}
-                    {ind.variacao_dia}
-                  </span>
-                )}
-              </div>
-            )}
-            <button className="sm-close-btn" onClick={onClose} aria-label="Fechar">
-              <X size={18} />
-            </button>
-          </div>
-        </div>
-
-        {/* ── Corpo ── */}
-        <div className="sm-body">
-          {loading && (
-            <div className="sm-loading-grid">
-              {Array.from({ length: 12 }).map((_, i) => (
-                <div key={i} className="sm-skeleton sm-skeleton-card" />
-              ))}
-            </div>
-          )}
-
-          {error && (
-            <div className="sm-error">
-              <span>⚠️ {error}</span>
-            </div>
-          )}
-
-          {data && !loading && (
+    <Janela
+      lateral titulo={`Ficha de ${ticker}`} aoFechar={onClose}
+      topo={(
+        <div className="sm-topo">
+          <span className="sm-codigo">{ticker}</span>
+          {ind && (
             <>
-              {/* ── Grupos de indicadores ── */}
-              {Object.entries(groups).map(([groupKey, cards]) => {
-                const groupCfg = GROUP_LABEL[groupKey];
-                const GroupIcon = groupCfg?.icon || BarChart3;
-                return (
-                  <div key={groupKey} className="sm-group">
-                    <div className="sm-group-title">
-                      <GroupIcon size={13} />
-                      <span>{groupCfg?.label || groupKey}</span>
-                    </div>
-                    <div className="sm-cards-grid">
-                      {cards.map(c => (
-                        <div key={c.key} className={`sm-card sm-card-${groupKey}`}>
-                          <span className="sm-card-label">{c.label}</span>
-                          <span className="sm-card-value">{ind[c.key] || '—'}</span>
-                          <span className="sm-card-desc">{c.desc}</span>
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-                );
-              })}
-
-              {/* ── Fatos Relevantes ── */}
-              <div className="sm-group">
-                <div className="sm-group-title">
-                  <Activity size={13} />
-                  <span>Últimas Notícias</span>
-                </div>
-
-                {(data.fatos_relevantes || []).length === 0 ? (
-                  <p className="sm-no-news">Nenhuma notícia disponível no momento.</p>
-                ) : (
-                  <div className="sm-news-list">
-                    {data.fatos_relevantes.map((f, i) => (
-                      <a
-                        key={i}
-                        href={f.url}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="sm-news-card"
-                      >
-                        <div className="sm-news-meta">
-                          <span className="sm-news-fonte">{f.fonte}</span>
-                          <span className="sm-news-data">{formatDate(f.data)}</span>
-                        </div>
-                        <p className="sm-news-titulo">{f.titulo}</p>
-                        <ExternalLink size={12} className="sm-news-icon" />
-                      </a>
-                    ))}
-                  </div>
-                )}
+              <h2>{ind.nome || ticker}</h2>
+              {temDado(ind.setor) && <span className="sm-setor">{ind.setor}</span>}
+              <div className="sm-preco">
+                <strong>{ind.preco_atual}</strong>
+                {temDado(ind.variacao_dia) && <span className={ind.variacao_positiva ? 'ui-lucro' : 'ui-perda'}>{ind.variacao_dia}</span>}
               </div>
             </>
           )}
         </div>
-      </div>
-    </div>
+      )}
+    >
+      <Falha erro={error} repetir={() => executar(ticker)} />
+      {!dados && !error && <Carregando linhas={6} texto={`Buscando ${ticker}…`} />}
+      {ind && (
+        <>
+          <nav className="sm-continuar" aria-label="Continuar a análise">
+            {continuar.map((r) => (
+              <Link key={r.rota} to={`${r.rota}?ativo=${encodeURIComponent(ticker)}`} onClick={onClose}>{r.nome} <ArrowRight size={14} aria-hidden="true" /></Link>
+            ))}
+          </nav>
+          {GRUPOS.map(([titulo, itens]) => {
+            const comDado = itens.filter(([chave]) => temDado(ind[chave]));
+            return comDado.length > 0 && (
+              <section key={titulo} className="sm-grupo">
+                <h3>{titulo}</h3>
+                <dl>
+                  {comDado.map(([chave, nome, explicacao]) => (
+                    <div key={chave}><dt>{nome}<small>{explicacao}</small></dt><dd>{ind[chave]}</dd></div>
+                  ))}
+                </dl>
+              </section>
+            );
+          })}
+          <section className="sm-grupo">
+            <h3>Notícias recentes</h3>
+            {noticias.length === 0 ? <p className="ui-nota">Nenhuma notícia encontrada agora.</p> : (
+              <ul className="sm-noticias">
+                {noticias.map((n) => (
+                  <li key={n.url}>
+                    <a href={n.url} target="_blank" rel="noopener noreferrer">
+                      <span>{n.titulo} <ExternalLink size={12} aria-hidden="true" /></span>
+                      <small>{[n.fonte, n.data && formatarData(n.data)].filter(Boolean).join(', ')}</small>
+                    </a>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </section>
+          <p className="ui-nota">Dados do Yahoo Finance, que podem ter atraso ou erro. Confira no site da empresa antes de decidir.</p>
+        </>
+      )}
+    </Janela>
   );
 }

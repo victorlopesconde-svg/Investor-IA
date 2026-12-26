@@ -1,0 +1,8 @@
+/* Fórmula Mágica. Prefixo: fm- */
+.fm-linha { display: flex; flex-wrap: wrap; gap: 14px; align-items: flex-start; margin-bottom: 14px; }
+.fm-linha .ui-campo { flex: 1 1 320px; }
+.fm-linha input { font-weight: 600; }
+.fm-linha .ui-botao { margin-top: 26px; min-height: 45px; }
+.fm-lugar { display: inline-block; min-width: 34px; color: var(--text-muted); }
+.fm-passos { padding-left: 20px; display: flex; flex-direction: column; gap: 8px; margin-bottom: 14px; font-size: .92rem; line-height: 1.55; }
+@media (max-width: 900px) { .fm-linha .ui-botao { margin-top: 0; flex: 1 1 100%; } }

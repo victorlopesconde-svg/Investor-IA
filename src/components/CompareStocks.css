@@ -1,0 +1,39 @@
+/* Comparação de duas ações. Prefixo: comp- */
+.comp-form { display: flex; flex-wrap: wrap; gap: 14px; align-items: flex-start; }
+.comp-form .ui-campo { flex: 1 1 170px; max-width: 260px; }
+.comp-form input { text-transform: uppercase; font-weight: 700; }
+.comp-form .ui-botao { margin-top: 26px; min-height: 45px; }
+.comp-exemplos { margin-top: 14px; }
+.comp-cartao { padding: 6px 20px; }
+.comp-tabela { table-layout: fixed; }
+.comp-tabela thead th { padding: 14px 12px; vertical-align: bottom; white-space: normal; }
+.comp-tabela thead th:not(:first-child) { width: 24%; }
+.comp-tabela thead strong { display: block; font-size: 1.05rem; color: var(--text-primary); }
+.comp-tabela thead span { font-weight: 500; }
+.comp-tabela tbody th { text-align: left; font-size: .92rem; font-weight: 600; color: var(--text-primary); padding: 11px 12px; white-space: normal; }
+.comp-tabela tbody th span { display: block; font-size: .78rem; font-weight: 400; color: var(--text-muted); }
+.comp-tabela .comp-grupo th { padding: 20px 12px 8px; font-size: .82rem; color: var(--text-secondary); }
+.comp-tabela .comp-grupo:hover { background: none; }
+.comp-tabela td { white-space: normal; }
+.comp-tabela td svg { vertical-align: -2px; margin-right: 6px; color: var(--signal-profit); }
+.comp-melhor { font-weight: 700; }
+.comp-sem-dado { padding: 14px 12px; border-top: 1px solid var(--border-color); }
+.comp-ia { display: flex; align-items: center; gap: 16px; }
+.comp-ia > svg { flex-shrink: 0; color: var(--ai-accent); }
+.comp-ia > div { flex: 1; min-width: 0; }
+.comp-ia h2 { font-size: 1rem; }
+.comp-ia p { font-size: .88rem; color: var(--text-secondary); }
+.comp-resumo { margin-bottom: 20px; }
+@media (max-width: 900px) {
+  .comp-form .ui-campo { max-width: none; }
+  .comp-form .ui-botao { margin-top: 0; flex: 1 1 100%; }
+  .comp-cartao { padding: 4px 8px; }
+  .comp-tabela tbody th, .comp-tabela td, .comp-tabela thead th { padding-inline: 6px; }
+  .comp-tabela tbody th span, .comp-tabela thead span { display: none; }
+  .comp-tabela .comp-grupo th { padding-inline: 6px; }
+  .comp-tabela thead th:not(:first-child) { width: 30%; }
+  .comp-ia { flex-wrap: wrap; }
+  .comp-ia > div { flex: 1 1 calc(100% - 44px); }
+  .comp-ia .ui-botao { flex: 1 1 100%; }
+  .comp-sem-dado { padding-inline: 6px; }
+}

@@ -1,0 +1,23 @@
+/* Documentos com IA. Prefixo: docs- */
+.docs-colunas { display: grid; grid-template-columns: 320px minmax(0, 1fr); gap: 20px; align-items: start; }
+.docs-lado, .docs-envio-caixa { display: flex; flex-direction: column; gap: 14px; }
+.docs-envio { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 24px 18px; text-align: center; background: var(--bg-secondary); border: 2px dashed var(--border-light); border-radius: 14px; }
+.docs-envio:hover:not(:disabled), .docs-envio-sobre { border-color: var(--ai-accent); }
+.docs-envio svg { color: var(--ai-accent); }
+.docs-envio span { font-size: .82rem; color: var(--text-secondary); }
+.docs-lista { list-style: none; margin: 0 -8px; }
+.docs-lista li { display: flex; align-items: center; border-radius: 10px; }
+.docs-lista li:hover, .docs-lista li.ativo { background: var(--bg-primary); }
+.docs-lista li > button:first-child { flex: 1; min-width: 0; padding: 9px 8px; background: none; border: none; text-align: left; }
+.docs-lista strong { display: block; font-size: .9rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.docs-lista small { color: var(--text-muted); }
+.docs-conversa { display: flex; flex-direction: column; gap: 14px; }
+.docs-conversa .ui-cartao-topo { margin-bottom: 0; }
+.docs-conversa h2 { overflow-wrap: anywhere; }
+.docs-turnos { display: flex; flex-direction: column; gap: 18px; min-height: 160px; }
+.docs-pergunta { align-self: flex-end; max-width: 85%; padding: 9px 15px; border-radius: 14px 14px 4px 14px; background: var(--bg-tertiary); white-space: pre-wrap; overflow-wrap: anywhere; }
+.docs-sugestoes { display: flex; flex-wrap: wrap; gap: 8px; margin: auto 0; }
+.docs-vazio { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; min-height: 280px; text-align: center; color: var(--text-secondary); }
+.docs-vazio svg { color: var(--text-muted); }
+.docs-vazio p { max-width: 380px; }
+@media (max-width: 900px) { .docs-colunas { grid-template-columns: minmax(0, 1fr); } .docs-vazio { display: none; } }

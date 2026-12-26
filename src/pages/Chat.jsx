@@ -1,430 +1,200 @@
-import React, { useState, useRef, useEffect, useCallback } from 'react';
-import { Send, Bot, User, BarChart3, Loader2, Plus, MessageSquare, Trash2, ChevronLeft, ChevronRight } from 'lucide-react';
-import ReactMarkdown from 'react-markdown';
-import remarkGfm from 'remark-gfm';
-import { getOrCreateClientId } from '../hooks/useNotifications';
+import { Bot, History, MessageSquareText, Plus, X } from 'lucide-react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import CampoDePergunta from '../components/CampoDePergunta';
+import FalhaDaIA from '../components/FalhaDaIA';
+import StockModal from '../components/StockModal';
+import TextoIA from '../components/TextoIA';
+import { Botao, BotaoApagar, Carregando, Falha, Pagina } from '../components/ui';
+import { useConta } from '../context/ContaContext';
+import { useBusca } from '../hooks/useBusca';
+import { aguardarIA, api } from '../lib/api';
+import { haQuanto } from '../lib/formato';
 import './Chat.css';
 
-/* ── Constantes ── */
-const TICKER_RE = /\b([A-Z]{3,5}[0-9]{1,2})\b/g;
-const FALSE_POS = new Set([
-  'P/L','P/VP','EV','ROE','ROA','DY','API','SQL','PDF','URL',
-  'HTTP','CEO','CFO','CPF','CVM','B3',
-]);
-const STORAGE_KEY = 'investoria_conversations';
-const INITIAL_MSG = {
-  id: 1,
-  role: 'ai',
-  text: 'Olá! Sou o **InvestorIA**, seu assistente especialista em investimentos na B3. Como posso ajudar suas análises hoje?\n\n> Experimente perguntar: *\"Quais os principais indicadores da PETR4?\"*',
-  tickers: [],
-  timestamp: Date.now(),
-};
+const SUGESTOES = [
+  'Explique o que é P/L usando a WEG como exemplo',
+  'Compare Itaú e Banco do Brasil em rentabilidade e dividendos',
+  'Como está a minha carteira?',
+  'O que dizem as notícias recentes sobre a Vale?',
+];
+const ROTA_DE_STATUS = '/api/chat/status/';
 
-/* ── Helpers ── */
-function extractTickers(text) {
-  const matches = [...(text.matchAll(TICKER_RE) || [])].map(m => m[1]);
-  const seen = new Set();
-  return matches.filter(m => {
-    if (FALSE_POS.has(m) || seen.has(m)) return false;
-    seen.add(m);
-    return true;
-  });
-}
-
-function generateTitle(text) {
-  return text.length > 50 ? text.slice(0, 47) + '…' : text;
-}
-
-function formatDate(ts) {
-  const d = new Date(ts);
-  const today = new Date();
-  const isToday = d.toDateString() === today.toDateString();
-  if (isToday) return d.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
-  return d.toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' });
-}
-
-function loadConversations() {
+// A pergunta em andamento sobrevive a trocar de tela ou recarregar a página.
+const PENDENTE = 'investoria_chat_pendente';
+const lerPendente = (clientId) => {
   try {
-    return JSON.parse(localStorage.getItem(STORAGE_KEY) || '[]');
-  } catch {
-    return [];
-  }
-}
+    const p = JSON.parse(sessionStorage.getItem(PENDENTE));
+    return p?.clientId === clientId && Date.now() - p.quando < 3 * 60_000 ? p : null;
+  } catch { return null; }
+};
+const guardarPendente = (p) => (p ? sessionStorage.setItem(PENDENTE, JSON.stringify(p)) : sessionStorage.removeItem(PENDENTE));
 
-function saveConversations(convs) {
-  localStorage.setItem(STORAGE_KEY, JSON.stringify(convs));
-}
-
-function createNewConversation() {
-  return {
-    id: `conv_${Date.now()}`,
-    title: 'Nova conversa',
-    messages: [INITIAL_MSG],
-    createdAt: Date.now(),
-    updatedAt: Date.now(),
-  };
-}
-
-/* ── Componente principal ── */
-export default function Chat() {
-  const [conversations, setConversations] = useState(() => {
-    const saved = loadConversations();
-    if (saved.length === 0) {
-      const first = createNewConversation();
-      return [first];
-    }
-    return saved;
-  });
-
-  const [activeId, setActiveId] = useState(() => {
-    const saved = loadConversations();
-    return saved.length > 0 ? saved[0].id : `conv_${Date.now()}`;
-  });
-
-  const [sidebarOpen, setSidebarOpen] = useState(true);
-  const [inputValue, setInputValue]   = useState('');
-  const [isLoading, setIsLoading]     = useState(false);
-  const [userPhoto, setUserPhoto]     = useState(() => {
-    try {
-      const local = JSON.parse(localStorage.getItem('investoria-profile'));
-      return local?.photo || null;
-    } catch {
-      return null;
-    }
-  });
-
-  const messagesEndRef = useRef(null);
-
-  const getAuthHeaders = useCallback(() => {
-    const token = localStorage.getItem('investoria_token');
-    return {
-      'Content-Type': 'application/json',
-      'Authorization': `Bearer ${token}`
-    };
-  }, []);
-
-  /* Conversa ativa */
-  const activeConv = conversations.find(c => c.id === activeId) || conversations[0];
-  const messages   = activeConv?.messages || [];
-
-  /* Sincronização inicial com o Banco de Dados do Backend */
-  useEffect(() => {
-    const cid = getOrCreateClientId();
-    fetch(`/api/chat/conversas/${cid}`, { headers: getAuthHeaders() })
-      .then(res => {
-        if (!res.ok) throw new Error(`HTTP error! status: ${res.status}`);
-        return res.text();
-      })
-      .then(text => text ? JSON.parse(text) : {})
-      .then(data => {
-        if (data.conversations && data.conversations.length > 0) {
-          setConversations(prev => {
-            const map = new Map();
-            prev.forEach(c => map.set(c.id, c));
-            data.conversations.forEach(c => map.set(c.id, c));
-            return Array.from(map.values()).sort((a,b) => b.updatedAt - a.updatedAt);
-          });
-        }
-      })
-      .catch(err => console.warn('[Chat] Falha ao carregar conversas do BD:', err));
-
-    const token = localStorage.getItem('investoria_token');
-    if (token && cid) {
-      fetch(`/api/perfil/${cid}`, {
-        headers: { 'Authorization': `Bearer ${token}` }
-      })
-        .then(res => {
-          if (!res.ok) throw new Error(`HTTP error! status: ${res.status}`);
-          return res.text();
-        })
-        .then(text => text ? JSON.parse(text) : {})
-        .then(data => {
-          if (data && (data.photo_url || data.photo)) {
-            const photo = data.photo_url || data.photo;
-            setUserPhoto(photo);
-            try {
-              const local = JSON.parse(localStorage.getItem('investoria-profile') || '{}');
-              localStorage.setItem('investoria-profile', JSON.stringify({ ...local, photo }));
-            } catch {}
-          }
-        })
-        .catch(() => {});
-    }
-  }, [getAuthHeaders]);
-
-  /* Persistir ao mudar conversas */
-  useEffect(() => {
-    saveConversations(conversations);
-    const cid = getOrCreateClientId();
-    const active = conversations.find(c => c.id === activeId);
-    if (active) {
-      fetch(`/api/chat/conversa/${cid}`, {
-        method: 'POST',
-        headers: getAuthHeaders(),
-        body: JSON.stringify(active),
-      }).catch(() => {});
-    }
-  }, [conversations, activeId, getAuthHeaders]);
-
-  useEffect(() => {
-    messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
-  }, [messages]);
-
-  /* ── Atualizar conversa ativa ── */
-  const updateConv = useCallback((id, updater) => {
-    setConversations(prev =>
-      prev.map(c => c.id === id ? { ...updater(c), updatedAt: Date.now() } : c)
-    );
-  }, []);
-
-  /* ── Nova conversa ── */
-  const handleNewChat = useCallback(() => {
-    const conv = createNewConversation();
-    setConversations(prev => [conv, ...prev]);
-    setActiveId(conv.id);
-    setInputValue('');
-  }, []);
-
-  /* ── Deletar conversa ── */
-  const handleDelete = useCallback((e, id) => {
-    e.stopPropagation();
-    fetch(`/api/chat/conversa/${id}`, { method: 'DELETE', headers: getAuthHeaders() }).catch(() => {});
-    setConversations(prev => {
-      const next = prev.filter(c => c.id !== id);
-      if (next.length === 0) {
-        const fresh = createNewConversation();
-        setActiveId(fresh.id);
-        return [fresh];
-      }
-      if (id === activeId) setActiveId(next[0].id);
-      return next;
-    });
-  }, [activeId]);
-
-  /* ── Enviar mensagem ── */
-  const handleSend = useCallback(async (e) => {
-    e.preventDefault();
-    if (!inputValue.trim() || isLoading) return;
-
-    const text = inputValue.trim();
-    const userMsg = {
-      id: Date.now(),
-      role: 'user',
-      text,
-      tickers: [],
-      timestamp: Date.now(),
-    };
-
-    /* Atualiza título na primeira mensagem do usuário */
-    updateConv(activeId, c => ({
-      ...c,
-      title: c.messages.filter(m => m.role === 'user').length === 0
-        ? generateTitle(text)
-        : c.title,
-      messages: [...c.messages, userMsg],
-    }));
-
-    setInputValue('');
-    setIsLoading(true);
-
-    try {
-      const res = await fetch('/api/chat', {
-        method: 'POST',
-        headers: getAuthHeaders(),
-        body: JSON.stringify({ message: text, session_id: activeId }),
-      });
-
-      // Token expirado ou inválido — força logout automático
-      if (res.status === 401) {
-        localStorage.removeItem('investoria_token');
-        localStorage.removeItem('investoria_client_id');
-        window.dispatchEvent(new CustomEvent('investoria:logout'));
-        return;
-      }
-
-      if (!res.ok) throw new Error(`Erro ${res.status}`);
-
-      const resText = await res.text();
-      const data = resText ? JSON.parse(resText) : {};
-      
-      if (data.task_id) {
-        let completed = false;
-        while (!completed) {
-          await new Promise(resolve => setTimeout(resolve, 1500)); // Espera 1.5s
-          
-          const pollRes = await fetch(`/api/chat/status/${data.task_id}`, { headers: getAuthHeaders() });
-          if (pollRes.status === 401) {
-            localStorage.removeItem('investoria_token');
-            localStorage.removeItem('investoria_client_id');
-            window.dispatchEvent(new CustomEvent('investoria:logout'));
-            return;
-          }
-          if (!pollRes.ok) throw new Error(`Erro no Polling ${pollRes.status}`);
-          
-          const pollText = await pollRes.text();
-          const pollData = pollText ? JSON.parse(pollText) : {};
-          if (pollData.status === 'completed') {
-            completed = true;
-            
-            const tickers = pollData.tickers?.length
-              ? pollData.tickers
-              : extractTickers(pollData.response || '');
-
-            const aiMsg = {
-              id: Date.now() + 1,
-              role: 'ai',
-              text: pollData.response || 'Sem resposta.',
-              tickers,
-              timestamp: Date.now(),
-            };
-
-            updateConv(activeId, c => ({ ...c, messages: [...c.messages, aiMsg] }));
-          } else if (pollData.status === 'error') {
-             throw new Error(pollData.error || "Erro no processamento da IA");
-          }
-        }
-      }
-
-    } catch (err) {
-      const errMsg = {
-        id: Date.now() + 1,
-        role: 'ai',
-        text: `⚠️ Erro ao conectar com a IA: **${err.message}**`,
-        tickers: [],
-        timestamp: Date.now(),
-      };
-      updateConv(activeId, c => ({ ...c, messages: [...c.messages, errMsg] }));
-    } finally {
-      setIsLoading(false);
-    }
-  }, [inputValue, isLoading, activeId, updateConv, getAuthHeaders]);
-
-  const handleKeyDown = (e) => {
-    if (e.key === 'Enter' && !e.shiftKey) handleSend(e);
-  };
-
+function Mensagem({ role, text, tickers = [], abrirAtivo }) {
+  if (role === 'user') return <div className="chat-msg chat-msg-pessoa"><p>{text}</p></div>;
   return (
-    <div className="chat-root">
-
-      {/* ── Sidebar de histórico ── */}
-      <aside className={`chat-sidebar ${sidebarOpen ? 'open' : 'closed'}`}>
-        <div className="sidebar-header">
-          <button className="btn-new-chat" onClick={handleNewChat}>
-            <Plus size={16} />
-            {sidebarOpen && <span>Nova Conversa</span>}
-          </button>
-          <button
-            className="btn-toggle-sidebar"
-            onClick={() => setSidebarOpen(v => !v)}
-            title={sidebarOpen ? 'Recolher sidebar' : 'Expandir sidebar'}
-          >
-            {sidebarOpen ? <ChevronLeft size={16} /> : <ChevronRight size={16} />}
-          </button>
-        </div>
-
-        {sidebarOpen && (
-          <div className="sidebar-list">
-            {conversations.length === 0 && (
-              <p className="sidebar-empty">Nenhuma conversa ainda.</p>
-            )}
-            {conversations.map(conv => (
-              <div
-                key={conv.id}
-                className={`sidebar-item ${conv.id === activeId ? 'active' : ''}`}
-                onClick={() => setActiveId(conv.id)}
-              >
-                <MessageSquare size={14} className="sidebar-item-icon" />
-                <div className="sidebar-item-info">
-                  <span className="sidebar-item-title">{conv.title}</span>
-                  <span className="sidebar-item-date">{formatDate(conv.updatedAt)}</span>
-                </div>
-                <button
-                  className="btn-delete-conv"
-                  onClick={(e) => handleDelete(e, conv.id)}
-                  title="Deletar conversa"
-                >
-                  <Trash2 size={13} />
-                </button>
-              </div>
-            ))}
+    <div className="chat-msg chat-msg-ia">
+      <span className="chat-avatar"><Bot size={18} aria-hidden="true" /></span>
+      <div>
+        <TextoIA>{text}</TextoIA>
+        {tickers.length > 0 && (
+          <div className="chat-ativos">
+            Ver a ficha: {tickers.slice(0, 6).map((t) => <button key={t} type="button" onClick={() => abrirAtivo(t)}>{t}</button>)}
           </div>
         )}
-      </aside>
-
-      {/* ── Área principal do chat ── */}
-      <div className="chat-container">
-        <header className="chat-header">
-          <div>
-            <h1>Análise Assistida por IA</h1>
-            <p>{activeConv?.title || 'Nova conversa'}</p>
-          </div>
-        </header>
-
-        <div className="chat-messages-area">
-          {messages.map((msg) => (
-            <div key={msg.id} className={`chat-bubble-wrapper ${msg.role}`}>
-              <div className="chat-avatar">
-                {msg.role === 'ai' ? (
-                  <Bot size={20} />
-                ) : userPhoto ? (
-                  <img src={userPhoto} alt="User" className="chat-avatar-img" />
-                ) : (
-                  <User size={20} />
-                )}
-              </div>
-
-              <div className="chat-bubble-column">
-                <div className="chat-bubble">
-                  <ReactMarkdown remarkPlugins={[remarkGfm]}>
-                    {msg.text}
-                  </ReactMarkdown>
-                </div>
-
-                {msg.timestamp && (
-                  <span className="chat-msg-time">
-                    {new Date(msg.timestamp).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}
-                  </span>
-                )}
-              </div>
-            </div>
-          ))}
-
-          {isLoading && (
-            <div className="chat-bubble-wrapper ai">
-              <div className="chat-avatar">
-                <Bot size={20} />
-              </div>
-              <div className="chat-bubble chat-bubble-loading">
-                <Loader2 size={16} className="chat-loading-spinner" />
-                <span>Analisando...</span>
-              </div>
-            </div>
-          )}
-
-          <div ref={messagesEndRef} />
-        </div>
-
-        <div className="chat-input-area">
-          <form className="chat-form" onSubmit={handleSend}>
-            <input
-              type="text"
-              className="chat-input"
-              placeholder="Pergunte sobre qualquer ativo... (ex: Qual o P/L da PETR4?)"
-              value={inputValue}
-              onChange={(e) => setInputValue(e.target.value)}
-              onKeyDown={handleKeyDown}
-              disabled={isLoading}
-            />
-            <button
-              type="submit"
-              className="chat-send-btn"
-              disabled={!inputValue.trim() || isLoading}
-            >
-              {isLoading ? <Loader2 size={18} className="chat-loading-spinner" /> : <Send size={18} />}
-            </button>
-          </form>
-        </div>
       </div>
     </div>
+  );
+}
+
+export default function Chat() {
+  const { clientId } = useConta();
+  const [pendente] = useState(() => lerPendente(clientId));
+  const [conversaId, setConversaId] = useState(() => pendente?.conversaId || crypto.randomUUID());
+  const [mensagens, setMensagens] = useState([]);
+  const [noAr, setNoAr] = useState(() => (pendente ? { [pendente.conversaId]: pendente.pergunta } : {})); // conversa -> pergunta sem resposta
+  const [falha, setFalha] = useState(null); // { erro, pergunta, conversaId }
+  const [historicoAberto, setHistoricoAberto] = useState(false);
+  const [ativo, setAtivo] = useState(null);
+  const saida = useRef(null);
+  const naTela = useRef(conversaId);
+  const fim = useRef(null);
+  const perguntaNoAr = noAr[conversaId];
+
+  const lista = useBusca(async (sinal) => (await api(`/api/chat/conversas/${encodeURIComponent(clientId)}`, { sinal })).conversations);
+  const { executar: recarregarLista } = lista;
+  const aberta = useBusca((sinal, id) => api(`/api/chat/conversa/${encodeURIComponent(id)}`, { sinal }));
+
+  useEffect(() => { naTela.current = conversaId; }, [conversaId]);
+  useEffect(() => { recarregarLista(); }, [recarregarLista]);
+  useEffect(() => { fim.current?.scrollIntoView({ block: 'end' }); }, [mensagens, perguntaNoAr, falha]);
+
+  /** Espera a resposta e a mostra, se a conversa ainda estiver na tela. O servidor já a guardou. */
+  const acompanhar = useCallback(async (iniciar, id, pergunta, nova) => {
+    const sinal = saida.current.signal;
+    const mostrar = (atualizar) => { if (naTela.current === id) setMensagens(atualizar); };
+    try {
+      const taskId = await iniciar(sinal);
+      guardarPendente({ clientId, conversaId: id, taskId, pergunta, nova, quando: Date.now() });
+      const { response, tickers } = await aguardarIA(taskId, sinal, ROTA_DE_STATUS);
+      try {
+        const conversa = await api(`/api/chat/conversa/${encodeURIComponent(id)}`, { sinal });
+        mostrar(conversa.messages);
+      } catch {
+        mostrar((m) => [...m, { id: `${taskId}p`, role: 'user', text: pergunta }, { id: taskId, role: 'ai', text: response, tickers }]);
+      }
+    } catch (erro) {
+      if (sinal.aborted) return; // saiu da tela: ao voltar, a espera continua
+      setFalha({ erro, pergunta, conversaId: id });
+    }
+    if (sinal.aborted) return;
+    guardarPendente(null);
+    setNoAr((n) => Object.fromEntries(Object.entries(n).filter(([c]) => c !== id)));
+    recarregarLista();
+  }, [clientId, recarregarLista]);
+
+  useEffect(() => {
+    saida.current = new AbortController();
+    if (pendente) {
+      if (!pendente.nova) { // a conversa só é guardada quando chega a primeira resposta
+        api(`/api/chat/conversa/${encodeURIComponent(pendente.conversaId)}`, { sinal: saida.current.signal }).then((c) => setMensagens(c.messages), () => {});
+      }
+      acompanhar(async () => pendente.taskId, pendente.conversaId, pendente.pergunta, pendente.nova);
+    }
+    return () => saida.current.abort();
+  }, [pendente, acompanhar]);
+
+  const perguntar = (texto) => {
+    setFalha(null);
+    setNoAr((n) => ({ ...n, [conversaId]: texto }));
+    acompanhar(async (sinal) => (await api('/api/chat', { metodo: 'POST', corpo: { message: texto, session_id: conversaId }, sinal })).task_id, conversaId, texto, mensagens.length === 0);
+  };
+
+  const trocar = (id) => {
+    setConversaId(id);
+    setMensagens([]);
+    setHistoricoAberto(false);
+  };
+  const nova = () => trocar(crypto.randomUUID());
+
+  const abrir = async (id) => {
+    trocar(id);
+    const conversa = await aberta.executar(id);
+    if (conversa) setMensagens(conversa.messages);
+  };
+
+  const apagar = async (id) => {
+    try {
+      await api(`/api/chat/conversa/${encodeURIComponent(id)}`, { metodo: 'DELETE' });
+      if (id === conversaId) nova();
+    } catch (erro) {
+      setFalha({ erro, conversaId });
+    }
+    recarregarLista();
+  };
+
+  const conversas = lista.dados || [];
+  const falhaAqui = falha?.conversaId === conversaId ? falha : null;
+  const vazia = mensagens.length === 0 && !perguntaNoAr && !falhaAqui && !aberta.isLoading && !aberta.error;
+  return (
+    <Pagina
+      icone={MessageSquareText} titulo="Chat com IA" resumo="Pergunte sobre empresas, indicadores, notícias e a sua carteira." largura="chat"
+      acoes={(
+        <>
+          <Botao tipo="secundario" pequeno icone={History} className="chat-abrir-historico" onClick={() => setHistoricoAberto(true)}>Conversas</Botao>
+          <Botao tipo="secundario" pequeno icone={Plus} onClick={nova}>Nova</Botao>
+        </>
+      )}
+    >
+      <div className="chat-tela">
+        <aside className={`chat-historico ${historicoAberto ? 'aberto' : ''}`} aria-label="Conversas salvas">
+          <div className="chat-historico-topo">
+            <h2>Conversas</h2>
+            <button type="button" onClick={() => setHistoricoAberto(false)} aria-label="Fechar conversas"><X size={18} /></button>
+          </div>
+          <Falha erro={lista.error} repetir={recarregarLista} />
+          {!lista.dados && lista.isLoading && <Carregando linhas={3} />}
+          {lista.dados && conversas.length === 0 && <p className="ui-nota">Suas conversas aparecem aqui.</p>}
+          <ul>
+            {conversas.map((c) => (
+              <li key={c.id} className={c.id === conversaId ? 'ativa' : ''}>
+                <button type="button" className="chat-conversa" onClick={() => abrir(c.id)}>
+                  <span>{c.title}</span><small>{haQuanto(new Date(c.updatedAt).toISOString())}</small>
+                </button>
+                <BotaoApagar rotulo={`Apagar a conversa ${c.title}`} aoConfirmar={() => apagar(c.id)} />
+              </li>
+            ))}
+          </ul>
+        </aside>
+
+        <div className="chat-conteudo">
+          <div className="chat-mensagens">
+            {aberta.isLoading && <Carregando texto="Abrindo a conversa…" />}
+            <Falha erro={aberta.error} />
+            {vazia && (
+              <div className="chat-inicio">
+                <span className="chat-avatar"><Bot size={26} aria-hidden="true" /></span>
+                <h2>O que você quer entender hoje?</h2>
+                <div className="chat-sugestoes">
+                  {SUGESTOES.map((s) => <button key={s} type="button" onClick={() => perguntar(s)}>{s}</button>)}
+                </div>
+              </div>
+            )}
+            <div role="log" aria-live="polite" className="chat-lista">
+              {mensagens.map((m) => <Mensagem key={m.id} {...m} abrirAtivo={setAtivo} />)}
+              {perguntaNoAr && <Mensagem role="user" text={perguntaNoAr} />}
+              {perguntaNoAr && <div className="chat-msg chat-msg-ia chat-pensando"><span className="chat-avatar"><Bot size={18} aria-hidden="true" /></span><p>Buscando os dados e escrevendo a resposta…</p></div>}
+              {falhaAqui?.pergunta && <Mensagem role="user" text={falhaAqui.pergunta} />}
+              {falhaAqui && <FalhaDaIA erro={falhaAqui.erro} repetir={falhaAqui.pergunta && (() => perguntar(falhaAqui.pergunta))} />}
+            </div>
+            <div ref={fim} />
+          </div>
+          <div className="chat-rodape">
+            <CampoDePergunta rotulo="Sua pergunta" placeholder="Pergunte sobre um ativo, um termo ou a sua carteira" limite={4000} ocupado={Boolean(perguntaNoAr)} aoEnviar={perguntar} />
+            <p>A IA pode errar. Confira números importantes na fonte. Conteúdo educativo, não é recomendação.</p>
+          </div>
+        </div>
+      </div>
+      {ativo && <StockModal ticker={ativo} onClose={() => setAtivo(null)} />}
+    </Pagina>
   );
 }

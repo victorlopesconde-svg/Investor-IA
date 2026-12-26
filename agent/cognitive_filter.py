@@ -1,122 +1,89 @@
 """
 cognitive_filter.py
-Filtro de Linguagem Natural — converte dados brutos de alerta em
-mensagens calmas, humanas e acionáveis usando Gemini.
-"""
-import os
-import json
-import logging
+Texto das notificações de alerta.
 
-import openai
+Os alertas são gratuitos e usam mensagens prontas. Para assinantes, a IA reescreve a mensagem com o
+contexto do movimento; se ela falhar, vale a mensagem pronta.
+"""
+import logging
+from typing import Dict
+
+import ai_client
+from erros import ErroUsuario
+from relatorios_ia import frase_ok, numeros
 
 logger = logging.getLogger(__name__)
 
 _CONDITION_LABELS = {
-    "price_drop":      "queda de preço",
-    "price_rise":      "alta de preço",
-    "volume_spike":    "volume anormalmente alto",
-    "rsi_oversold":    "RSI na zona de sobrevenda",
-    "rsi_overbought":  "RSI na zona de sobrecompra",
+    "price_drop":      "queda de preço no dia",
+    "price_rise":      "alta de preço no dia",
+    "volume_spike":    "volume acima da média",
+    "rsi_oversold":    "RSI em zona de sobrevenda",
+    "rsi_overbought":  "RSI em zona de sobrecompra",
 }
 
-_FALLBACK_MESSAGES = {
-    "price_drop":     ("📉 {ticker} recuou {value:.1f}%",
-                       "O ativo ultrapassou seu limite de queda. Analise antes de tomar decisões."),
-    "price_rise":     ("📈 {ticker} avançou {value:.1f}%",
-                       "O ativo ultrapassou seu limite de alta. Pode ser um bom momento para revisar."),
-    "volume_spike":   ("🔊 Volume incomum em {ticker}",
-                       "O volume negociado está acima do normal. Fique atento a movimentos relevantes."),
-    "rsi_oversold":   ("⚡ {ticker} em zona de sobrevenda",
-                       "O RSI indica que o ativo pode estar barato. Avalie o contexto antes de agir."),
-    "rsi_overbought": ("⚠️ {ticker} em zona de sobrecompra",
-                       "O RSI indica que o ativo pode estar sobrevalorizado."),
+_MENSAGENS = {
+    "price_drop":     ("{ticker} caiu {variacao}% hoje", "Preço em R$ {preco}. Seu limite era {limite}% de queda."),
+    "price_rise":     ("{ticker} subiu {variacao}% hoje", "Preço em R$ {preco}. Seu limite era {limite}% de alta."),
+    "volume_spike":   ("Volume incomum em {ticker}", "O volume de hoje está em {volume}x a média. Seu limite era {limite}x."),
+    "rsi_oversold":   ("{ticker} em zona de sobrevenda", "O RSI está em {rsi}, abaixo do seu limite de {limite}."),
+    "rsi_overbought": ("{ticker} em zona de sobrecompra", "O RSI está em {rsi}, acima do seu limite de {limite}."),
 }
 
 
-def _build_fallback(rule: dict, quote: dict) -> dict:
-    cond = rule.get("condition", "price_drop")
-    tpl = _FALLBACK_MESSAGES.get(cond, ("Alerta: {ticker}", "Sua regra foi ativada."))
+def _br(valor, casas: int = 2) -> str:
+    return "—" if valor is None else f"{abs(valor):.{casas}f}".replace(".", ",")
+
+
+def mensagem_pronta(rule: Dict, quote: Dict) -> Dict:
+    titulo, corpo = _MENSAGENS.get(rule["condition"], ("Alerta: {ticker}", "Sua regra foi ativada."))
+    volume = quote["volume"] / quote["avg_volume"] if quote.get("avg_volume") else None
+    campos = {
+        "ticker": rule["ticker"], "variacao": _br(quote.get("change_pct"), 1), "preco": _br(quote.get("price")),
+        "limite": f"{rule['threshold']:g}".replace(".", ","), "volume": _br(volume, 1), "rsi": _br(quote.get("rsi"), 0),
+    }
     return {
-        "title":     tpl[0].format(ticker=rule["ticker"], value=abs(quote.get("change_pct", 0))),
-        "body":      tpl[1],
+        "title":     titulo.format(**campos),
+        "body":      corpo.format(**campos),
         "severity":  "warning",
         "ticker":    rule["ticker"],
-        "condition": cond,
-        "value":     round(quote.get("change_pct", 0), 2),
-        "price":     round(quote.get("price", 0), 2),
+        "condition": rule["condition"],
+        "value":     round(quote.get("change_pct") or 0, 2),
+        "price":     round(quote.get("price") or 0, 2),
     }
 
 
-def humanize_alert(rule: dict, quote: dict) -> dict:
-    """
-    Chama ChatGPT para gerar mensagem humanizada.
-    Em caso de erro (timeout, cota, etc.) retorna mensagem padrão.
-    Síncrono — deve ser chamado via loop.run_in_executor.
-    """
-    client_id = rule.get("client_id")
-    if client_id:
-        from token_manager import has_enough_tokens
-        if not has_enough_tokens(client_id):
-            logger.info("cognitive_filter: usuário sem tokens de IA, usando fallback.")
-            return _build_fallback(rule, quote)
+_SISTEMA = """Você escreve notificações do InvestorIA, um aplicativo de educação para investidores da B3.
+Reescreva o alerta recebido em português do Brasil, com calma e sem alarme.
+- "title": até 55 caracteres, com um emoji.
+- "body": até 140 caracteres, com o número que disparou o alerta e um ponto a verificar.
+- "severity": "info", "warning" ou "danger", conforme a intensidade.
+Nunca diga para comprar, vender ou manter, nem preveja o preço. Use só os números recebidos.
+Responda apenas com JSON: {"title": "...", "body": "...", "severity": "..."}"""
 
-    api_key = os.getenv("OPENAI_API_KEY") or os.getenv("CHATGPT_API_KEY")
-    if not api_key:
-        logger.warning("cognitive_filter: CHATGPT_API_KEY não configurada, usando fallback.")
-        return _build_fallback(rule, quote)
+
+def humanize_alert(rule: Dict, quote: Dict) -> Dict:
+    """
+    Mensagem final do alerta. Bloqueante: chamar fora do event loop.
+    ai_client recusa quem não assina ou está sem cota, e aí fica a mensagem pronta.
+    """
+    pronta = mensagem_pronta(rule, quote)
+    pedido = (f"Condição: {_CONDITION_LABELS.get(rule['condition'], rule['condition'])}\n"
+              f"Alerta: {pronta['title']}. {pronta['body']}")
+
+    def validar(d: Dict) -> Dict:
+        titulo, corpo = str(d["title"]).strip(), str(d["body"]).strip()
+        if not titulo or not corpo:
+            raise ValueError("título ou texto vazio")
+        if not frase_ok(f"{titulo}. {corpo}", numeros(pedido)):
+            raise ValueError("traz número que não está no alerta ou diz para comprar, vender ou manter")
+        gravidade = d.get("severity") if d.get("severity") in ("info", "warning", "danger") else "info"
+        return {"title": titulo[:80], "body": corpo[:200], "severity": gravidade}
 
     try:
-        client = openai.OpenAI(api_key=api_key)
-
-        cond_label = _CONDITION_LABELS.get(rule.get("condition", ""), rule.get("condition", ""))
-        thr = rule.get("threshold", 5)
-        change = quote.get("change_pct", 0)
-        price  = quote.get("price", 0)
-        suffix = "%" if "price" in rule.get("condition", "") else "x"
-
-        prompt = f"""Você é o assistente de investimentos InvestorIA.
-Um alerta personalizado foi ativado:
-- Ativo: {rule['ticker']}
-- Condição ativada: {cond_label}
-- Variação atual: {change:+.2f}%
-- Preço atual: R$ {price:.2f}
-- Limite configurado pelo usuário: {thr}{suffix}
-
-Escreva uma notificação push em português brasileiro.
-Regras obrigatórias:
-- Tom: calmo, educativo, nunca alarmista
-- "title": frase curta (máx 55 chars) com emoji relevante
-- "body": explicação objetiva e acionável (máx 110 chars)
-- "severity": "info" | "warning" | "danger" baseado na intensidade
-
-Responda APENAS com JSON válido no formato:
-{{"title": "...", "body": "...", "severity": "..."}}"""
-
-        response = client.chat.completions.create(
-            model="gpt-4o",
-            messages=[{"role": "user", "content": prompt}],
-            temperature=0.4,
-            max_tokens=200,
-            response_format={"type": "json_object"}
-        )
-        
-        # Debita tokens se o client_id estiver disponível
-        if client_id and response.usage:
-            from token_manager import consume_tokens
-            consume_tokens(client_id, response.usage.total_tokens)
-            
-        result = json.loads(response.choices[0].message.content)
-
-        return {
-            "title":     result.get("title",    f"Alerta: {rule['ticker']}"),
-            "body":      result.get("body",      "Sua regra de alerta foi ativada."),
-            "severity":  result.get("severity",  "info"),
-            "ticker":    rule["ticker"],
-            "condition": rule.get("condition"),
-            "value":     round(change, 2),
-            "price":     round(price, 2),
-        }
-
-    except Exception as exc:
-        logger.warning("cognitive_filter: ChatGPT falhou (%s) — usando fallback.", exc)
-        return _build_fallback(rule, quote)
+        return {**pronta, **ai_client.gerar_json(rule["client_id"], _SISTEMA, pedido, validar, max_tokens=200)}
+    except ErroUsuario:
+        return pronta
+    except Exception as e:
+        logger.warning("[Alertas] Texto da IA falhou (%s): usando a mensagem pronta.", type(e).__name__)
+        return pronta

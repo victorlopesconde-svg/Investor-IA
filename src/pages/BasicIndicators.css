@@ -1,0 +1,11 @@
+/* Indicadores básicos. Prefixo: ind- */
+.ind-busca { max-width: 420px; }
+.ind-grupo { display: flex; flex-direction: column; gap: 14px; }
+.ind-grupo > h2 { font-size: 1.15rem; margin-top: 8px; }
+.ind-grade { display: grid; gap: 16px; grid-template-columns: repeat(auto-fill, minmax(min(100%, 320px), 1fr)); }
+.ind-grade h3 { font-size: 1.05rem; margin-bottom: 6px; }
+.ind-grade p { font-size: .94rem; line-height: 1.55; }
+.ind-grade dl { margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--border-color); font-size: .9rem; line-height: 1.5; }
+.ind-grade dt { font-weight: 700; font-size: .82rem; }
+.ind-grade dd { color: var(--text-secondary); }
+.ind-grade dd + dt { margin-top: 10px; }

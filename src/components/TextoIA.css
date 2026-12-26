@@ -1,0 +1,18 @@
+/* Texto em Markdown escrito pela IA. */
+.texto-ia { line-height: 1.65; overflow-wrap: anywhere; }
+.texto-ia > * + * { margin-top: 12px; }
+.texto-ia h1, .texto-ia h2, .texto-ia h3, .texto-ia h4 { font-size: 1.05rem; margin-top: 20px; }
+.texto-ia ul, .texto-ia ol { padding-left: 22px; }
+.texto-ia li + li { margin-top: 5px; }
+.texto-ia a { color: var(--ai-accent); }
+.texto-ia blockquote { border-left: 3px solid var(--border-light); padding-left: 14px; color: var(--text-secondary); }
+.texto-ia code { font-size: .9em; padding: 1px 5px; border-radius: 5px; background: var(--bg-tertiary); }
+.texto-ia pre { padding: 12px; border-radius: 10px; background: var(--bg-tertiary); overflow-x: auto; }
+.texto-ia pre code { padding: 0; background: none; }
+.texto-ia table { width: 100%; border-collapse: collapse; font-size: .92em; }
+/* O "anywhere" de .texto-ia deixaria a coluna com a largura de uma letra, quebrando palavras no meio. */
+.texto-ia th, .texto-ia td { padding: 8px 12px; border-bottom: 1px solid var(--border-color); text-align: left; overflow-wrap: break-word; }
+.texto-ia th { color: var(--text-secondary); font-weight: 600; }
+.texto-ia td { font-variant-numeric: tabular-nums; }
+.texto-ia td[style*='right'] { white-space: nowrap; } /* coluna de números: "R$" não se separa do valor */
+.texto-ia hr { border: none; border-top: 1px solid var(--border-color); }

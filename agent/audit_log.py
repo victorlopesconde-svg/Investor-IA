@@ -6,6 +6,7 @@ timestamp, actor_id, action, resource_id, ip_address, status, old_value, new_val
 Gravação assíncrona via BackgroundTasks do FastAPI.
 """
 import logging
+import os
 from datetime import datetime, timezone
 from typing import Optional
 
@@ -55,11 +56,42 @@ def log_action(
         logger.error("[AuditLog] Falha ao gravar audit log: %s", exc)
 
 
+def _ip_valido(valor: str) -> str:
+    import ipaddress
+    try:
+        return str(ipaddress.ip_address((valor or "").strip()))
+    except ValueError:
+        return ""
+
+
 def get_client_ip(request) -> str:
-    """Extrai o IP real do cliente, considerando proxies (X-Forwarded-For)."""
-    forwarded = request.headers.get("X-Forwarded-For")
-    if forwarded:
-        return forwarded.split(",")[0].strip()
-    if hasattr(request, "client") and request.client:
+    """
+    IP real do cliente.
+
+    O X-Forwarded-For NÃO é usado direto: os proxies só acrescentam valores a ele, então o
+    primeiro item é o que o próprio cliente mandou. Quem confia nele deixa um atacante trocar
+    de "IP" a cada tentativa e furar o limite de login.
+
+    - No Render (atrás da Cloudflare) usa CF-Connecting-IP, que a Cloudflare sobrescreve.
+    - CLIENT_IP_HEADER troca o cabeçalho para outra hospedagem.
+    - TRUSTED_PROXY_HOPS=N usa o N-ésimo item do X-Forwarded-For contado do fim.
+    - Sem nada disso, usa o IP da conexão.
+    """
+    cabecalho = os.getenv("CLIENT_IP_HEADER") or ("cf-connecting-ip" if os.getenv("RENDER") else "")
+    if cabecalho:
+        ip = _ip_valido(request.headers.get(cabecalho, ""))
+        if ip:
+            return ip
+    try:
+        saltos = int(os.getenv("TRUSTED_PROXY_HOPS", "0") or 0)
+    except ValueError:
+        saltos = 0
+    if saltos > 0:
+        partes = [p for p in request.headers.get("x-forwarded-for", "").split(",") if p.strip()]
+        if len(partes) >= saltos:
+            ip = _ip_valido(partes[-saltos])
+            if ip:
+                return ip
+    if getattr(request, "client", None):
         return request.client.host
-    return "unknown"
+    return "desconhecido"

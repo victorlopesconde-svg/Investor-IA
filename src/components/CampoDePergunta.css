@@ -1,0 +1,9 @@
+/* Caixa de mensagem. Prefixo: pergunta- */
+.pergunta { display: flex; align-items: flex-end; gap: 8px; padding: 8px; background: var(--bg-secondary); border: 1px solid var(--border-light); border-radius: 16px; }
+.pergunta:focus-within { border-color: var(--ai-accent); box-shadow: 0 0 0 3px var(--ai-glow); }
+.pergunta textarea { flex: 1; min-width: 0; padding: 9px 10px; background: none; border: none; outline: none; resize: none; font-size: 1rem; line-height: 1.5; color: var(--text-primary); }
+.pergunta textarea::placeholder { color: var(--text-muted); }
+.pergunta button { width: 42px; height: 42px; flex-shrink: 0; display: flex; align-items: center; justify-content: center; border: none; border-radius: 11px; background: var(--ai-accent); color: var(--on-accent); }
+.pergunta button:hover:not(:disabled) { background: var(--ai-accent-hover); }
+.pergunta button:disabled { background: var(--bg-tertiary); color: var(--text-muted); }
+.pergunta-falta { align-self: center; font-size: .78rem; color: var(--text-muted); font-variant-numeric: tabular-nums; }

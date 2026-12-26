@@ -1,0 +1,19 @@
+/* Tela de bloqueio das ferramentas de assinante. Prefixo: pw- */
+.pw-caixa { display: flex; flex-direction: column; gap: 24px; background: var(--bg-secondary); border: 1px solid var(--border-color); border-radius: 18px; padding: 32px; }
+.pw-topo { display: flex; flex-direction: column; align-items: center; text-align: center; gap: 10px; }
+.pw-icone { width: 60px; height: 60px; border-radius: 16px; background: var(--ai-glow); color: var(--ai-accent); display: flex; align-items: center; justify-content: center; }
+.pw-selo { display: inline-flex; align-items: center; gap: 6px; font-size: .78rem; font-weight: 700; color: var(--ai-accent); }
+.pw-topo h2 { font-size: 1.6rem; }
+.pw-topo p { max-width: 520px; color: var(--text-secondary); }
+.pw-colunas { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr)); gap: 20px; }
+.pw-beneficios { list-style: none; display: flex; flex-direction: column; gap: 14px; justify-content: center; }
+.pw-beneficios li { display: flex; gap: 10px; font-size: .94rem; line-height: 1.5; }
+.pw-beneficios svg { color: var(--signal-profit); flex-shrink: 0; margin-top: 3px; }
+.pw-exemplo { background: var(--bg-primary); border: 1px solid var(--border-color); border-radius: 14px; padding: 18px; }
+.pw-exemplo h3 { font-size: .82rem; font-weight: 600; color: var(--text-muted); margin-bottom: 12px; }
+.pw-exemplo ul { list-style: none; display: flex; flex-direction: column; gap: 12px; }
+.pw-exemplo li { font-size: .9rem; line-height: 1.5; color: var(--text-secondary); padding-left: 12px; border-left: 2px solid var(--border-light); }
+.pw-acao { display: flex; flex-direction: column; align-items: center; gap: 10px; text-align: center; }
+.pw-acao .ui-botao { min-width: 220px; }
+.pw-acao span { font-size: .84rem; color: var(--text-secondary); }
+@media (max-width: 900px) { .pw-caixa { padding: 22px 18px; } }

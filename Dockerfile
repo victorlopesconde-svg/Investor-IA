@@ -1,9 +1,8 @@
 # ── InvestorIA — imagem única para o Render (ou qualquer host Docker) ──────────
-# Duas etapas: 1) builda o frontend com Node, 2) roda o backend com Python,
-# que serve o dist/ gerado na etapa 1 (é assim que agent/api.py já espera).
+# Duas etapas: 1) compila o site com Node, 2) roda o servidor Python, que entrega o dist/ da etapa 1.
 
-# ── Etapa 1: build do frontend (React + Vite) ──────────────────────────────────
-FROM node:20-slim AS frontend-build
+# ── Etapa 1: site (React + Vite) ───────────────────────────────────────────────
+FROM node:24-slim AS frontend-build
 WORKDIR /app
 COPY package.json package-lock.json ./
 RUN npm ci
@@ -12,15 +11,11 @@ COPY src ./src
 COPY public ./public
 RUN npm run build
 
-# ── Etapa 2: backend (FastAPI + Agno) ──────────────────────────────────────────
-FROM python:3.11-slim
+# ── Etapa 2: servidor (FastAPI + Agno) ─────────────────────────────────────────
+# 3.12: a versão em que as dependências de agent/requirements.txt foram testadas.
+FROM python:3.12-slim
 WORKDIR /app
-
-# tzdata: o scheduler roda em America/Sao_Paulo (agent/scheduler.py)
-# build-essential: algumas libs (cryptography, bcrypt, chromadb) podem precisar compilar
-RUN apt-get update \
-    && apt-get install -y --no-install-recommends build-essential tzdata \
-    && rm -rf /var/lib/apt/lists/*
+ENV PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1
 
 COPY agent/requirements.txt ./agent/requirements.txt
 RUN pip install --no-cache-dir -r agent/requirements.txt
@@ -28,8 +23,12 @@ RUN pip install --no-cache-dir -r agent/requirements.txt
 COPY agent ./agent
 COPY --from=frontend-build /app/dist ./dist
 
+# O servidor não roda como root: uma falha nele não dá controle do contêiner.
+RUN useradd --create-home --uid 10001 investoria
+USER investoria
+
 EXPOSE 8000
 
-# Render injeta a variável $PORT — o app precisa escutar nela, não numa porta fixa.
-# (equivalente ao "cd agent && uvicorn api:app --port 8000" do CLAUDE.md, mas com $PORT)
-CMD ["sh", "-c", "cd agent && uvicorn api:app --host 0.0.0.0 --port ${PORT:-8000}"]
+# O Render informa a porta em $PORT. Um processo só: os avisos em tempo real e o limite de requisições ficam
+# na memória dele. O prazo de 10 s encerra as conexões de aviso abertas na hora de um novo deploy.
+CMD ["sh", "-c", "cd agent && exec uvicorn api:app --host 0.0.0.0 --port ${PORT:-8000} --timeout-graceful-shutdown 10 --no-server-header"]

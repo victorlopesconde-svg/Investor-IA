@@ -1,0 +1,15 @@
+/* Termos de Uso e Política de Privacidade. */
+.legal { display: flex; flex-direction: column; gap: 14px; color: var(--text-secondary); line-height: 1.7; }
+.legal h2 { font-size: 1.15rem; margin-top: 18px; }
+.legal ul { padding-left: 20px; display: flex; flex-direction: column; gap: 6px; }
+.legal a { color: var(--ai-accent); }
+.legal strong { color: var(--text-primary); font-weight: 600; }
+.legal table { white-space: normal; }
+.legal .ui-tabela td { white-space: normal; text-align: left; vertical-align: top; }
+.legal .ui-tabela th { text-align: left; }
+@media (max-width: 640px) {
+  .legal .ui-tabela { font-size: .84rem; }
+  .legal .ui-tabela :is(th, td) { white-space: normal; padding-inline: 5px; hyphens: auto; }
+  .legal .ui-tabela :is(th, td):first-child { width: 30%; }
+  .legal .ui-tabela :is(th, td):last-child { width: 26%; }
+}

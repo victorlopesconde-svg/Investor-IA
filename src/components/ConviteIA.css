@@ -1,0 +1,12 @@
+/* Chamada para as ferramentas de IA. Prefixo: convite- */
+.convite { display: flex; align-items: center; gap: 16px; padding: 18px 20px; border: 1px solid var(--border-color); border-radius: 14px; background: var(--bg-secondary); color: var(--text-primary); text-decoration: none; transition: border-color .15s; }
+.convite:hover { border-color: var(--ai-accent); }
+.convite-icone { width: 46px; height: 46px; border-radius: 12px; background: var(--ai-glow); color: var(--ai-accent); display: flex; align-items: center; justify-content: center; flex-shrink: 0; }
+.convite-texto { flex: 1; min-width: 0; font-size: .9rem; color: var(--text-secondary); }
+.convite-texto strong { display: block; color: var(--text-primary); font-size: 1rem; }
+.convite-acao { display: flex; align-items: center; gap: 6px; font-weight: 700; font-size: .88rem; color: var(--ai-accent); white-space: nowrap; }
+@media (max-width: 700px) {
+  .convite { flex-wrap: wrap; gap: 10px 14px; padding: 16px; }
+  .convite-texto { flex: 1 1 calc(100% - 60px); }
+  .convite-acao { margin-left: 60px; }
+}
