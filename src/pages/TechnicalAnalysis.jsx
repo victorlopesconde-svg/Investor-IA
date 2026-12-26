@@ -1,563 +1,283 @@
-import React, { useState, useCallback } from 'react';
-import { Link } from 'react-router-dom';
-import {
-  ComposedChart, Line, Bar, XAxis, YAxis, CartesianGrid, Tooltip,
-  ResponsiveContainer, ReferenceLine, Legend,
-} from 'recharts';
-import { Search, TrendingUp, TrendingDown, Minus, Activity,
-         BarChart2, Layers, AlertCircle, Loader2, ChevronDown, BookOpen } from 'lucide-react';
+import { BookOpen, ChevronsDown, ChevronsUp, LineChart, Minus } from 'lucide-react';
+import { useEffect, useMemo, useState } from 'react';
+import { Bar, CartesianGrid, Cell, ComposedChart, Line, ReferenceLine, Tooltip, XAxis, YAxis } from 'recharts';
+import BuscaAtivo from '../components/BuscaAtivo';
+import ConviteIA from '../components/ConviteIA';
+import Grafico, { Amostra, CURSOR, Dica, EIXO, GRADE } from '../components/Grafico';
+import { Botao, Carregando, Cartao, Falha, Indicador, Pagina, Segmentos, Vazio } from '../components/ui';
+import { recursoDaRota } from '../config/recursos';
+import { useAtivoDaUrl } from '../hooks/useAtivoDaUrl';
+import { useBusca } from '../hooks/useBusca';
+import { api } from '../lib/api';
+import { data, moeda, moedaDoEixo, numero, pct } from '../lib/formato';
 import './TechnicalAnalysis.css';
 
-/* ── Candle Bar personalizado (desenhado em SVG) ─────────────────────── */
-const CandleBar = (props) => {
-  const { x, y, width, height, payload } = props;
-  if (!payload) return null;
-  const { open, close, high, low } = payload;
-  if (open == null || close == null) return null;
+const PERIODOS = [{ id: '1mo', nome: '1 mês' }, { id: '3mo', nome: '3 meses' }, { id: '6mo', nome: '6 meses' }, { id: '1y', nome: '1 ano' }];
+const ALTA = 'var(--signal-profit)';
+const BAIXA = 'var(--signal-loss)';
+const diaMes = (d) => `${d.slice(8, 10)}/${d.slice(5, 7)}`;
+const reais = (v) => numero(v, v < 10 ? 2 : 0);
 
-  const isUp    = close >= open;
-  const color   = isUp ? '#10B981' : '#EF4444';
-  const bodyTop = Math.min(open, close);
-  const bodyH   = Math.max(Math.abs(close - open), 0.5);
+/** Linhas que podem ser ligadas e desligadas sobre os candles. */
+const CAMADAS = [
+  { id: 'sma20', nome: 'Média de 20 dias', cor: 'var(--chart-media-curta)', linhas: ['sma20'], ligada: true },
+  { id: 'sma50', nome: 'Média de 50 dias', cor: 'var(--chart-media-longa)', linhas: ['sma50'], ligada: true },
+  { id: 'sma200', nome: 'Média de 200 dias', cor: 'var(--chart-2)', linhas: ['sma200'] },
+  { id: 'bollinger', nome: 'Bandas de Bollinger', cor: 'var(--chart-banda)', linhas: ['bb_upper', 'bb_lower'], tracejada: true },
+  { id: 'trend', nome: 'Reta do período', cor: 'var(--chart-1)', linhas: ['trend'], tracejada: true },
+  { id: 'niveis', nome: 'Suporte e resistência', cor: 'var(--text-secondary)', tracejada: true, ligada: true },
+];
 
-  // We need the chart's y-scale, passed via recharts internal props
-  const { yAxis } = props;
-  if (!yAxis || !yAxis.scale) return null;
-  const scale = yAxis.scale;
-
-  const candleX    = x + width / 2;
-  const bodyTopPx  = scale(Math.max(open, close));
-  const bodyBotPx  = scale(Math.min(open, close));
-  const highPx     = scale(high);
-  const lowPx      = scale(low);
-  const bodyWidth  = Math.max(width * 0.7, 3);
-
+/** Candle: vazado quando sobe e cheio quando cai, para não depender só da cor. */
+function Vela({ x, y, width, height, payload: d }) {
+  const naAltura = (preco) => (d.high > d.low ? y + ((d.high - preco) / (d.high - d.low)) * height : y);
+  const subiu = d.close >= d.open;
+  const cor = subiu ? ALTA : BAIXA;
+  const meio = x + width / 2;
+  const largura = Math.max(2, Math.min(width * 0.9, 13));
+  const topo = naAltura(Math.max(d.open, d.close));
+  const base = naAltura(Math.min(d.open, d.close));
   return (
-    <g>
-      {/* Pavio superior */}
-      <line x1={candleX} x2={candleX} y1={highPx} y2={bodyTopPx}
-            stroke={color} strokeWidth={1.5} />
-      {/* Corpo */}
-      <rect
-        x={candleX - bodyWidth / 2}
-        y={bodyTopPx}
-        width={bodyWidth}
-        height={Math.max(bodyBotPx - bodyTopPx, 1)}
-        fill={color}
-        stroke={color}
-        strokeWidth={0.5}
-        opacity={0.9}
-      />
-      {/* Pavio inferior */}
-      <line x1={candleX} x2={candleX} y1={bodyBotPx} y2={lowPx}
-            stroke={color} strokeWidth={1.5} />
+    <g stroke={cor}>
+      <line x1={meio} x2={meio} y1={y} y2={topo} />
+      <line x1={meio} x2={meio} y1={base} y2={y + height} />
+      <rect x={meio - largura / 2} y={topo} width={largura} height={Math.max(1, base - topo)} fill={subiu ? 'var(--bg-secondary)' : cor} />
     </g>
   );
-};
+}
 
-/* ── Tooltip personalizado ───────────────────────────────────────────── */
-const CandleTooltip = ({ active, payload }) => {
-  if (!active || !payload?.length) return null;
-  const d = payload[0]?.payload;
-  if (!d) return null;
-  const isUp = d.close >= d.open;
-  return (
-    <div className="ta-tooltip">
-      <p className="ta-tooltip-date">{d.date}</p>
-      <div className="ta-tooltip-grid">
-        <span>Abertura</span><span>R$ {d.open?.toFixed(2)}</span>
-        <span>Máxima</span> <span className="profit">R$ {d.high?.toFixed(2)}</span>
-        <span>Mínima</span> <span className="loss">R$ {d.low?.toFixed(2)}</span>
-        <span>Fechamento</span>
-        <span style={{ color: isUp ? '#10B981' : '#EF4444', fontWeight: 700 }}>
-          R$ {d.close?.toFixed(2)}
-        </span>
-        <span>Volume</span><span>{(d.volume / 1e6).toFixed(1)}M</span>
-        {d.rsi != null && <><span>RSI</span><span>{d.rsi?.toFixed(1)}</span></>}
-        {d.sma20 != null && <><span>MM20</span><span>R$ {d.sma20?.toFixed(2)}</span></>}
-      </div>
-    </div>
-  );
-};
+/** Resistência escreve acima da linha e suporte abaixo: os textos não se cruzam nem quando os preços são próximos. */
+function RotuloDoNivel({ viewBox, nome, valor }) {
+  const acima = nome === 'Resistência';
+  return <text className="ta-rotulo" x={viewBox.x + viewBox.width - 4} y={viewBox.y + (acima ? -6 : 15)} textAnchor="end">{nome} {numero(valor)}</text>;
+}
 
-/* ── Painel de um padrão de candle ──────────────────────────────────── */
-const PatternBadge = ({ p }) => {
-  const color = p.type === 'alta' ? 'profit' : p.type === 'baixa' ? 'loss' : 'neutral';
-  const icon  = p.type === 'alta' ? '▲' : p.type === 'baixa' ? '▼' : '◆';
-  return (
-    <div className={`ta-pattern-badge ${color}`}>
-      <div className="ta-pattern-header">
-        <span className="ta-pattern-icon">{icon}</span>
-        <strong>{p.pattern}</strong>
-        <span className="ta-pattern-date">{p.date}</span>
-      </div>
-      <p className="ta-pattern-desc">{p.desc}</p>
-    </div>
-  );
-};
+function GraficoDePreco({ d }) {
+  const [ligadas, setLigadas] = useState(() => CAMADAS.filter((c) => c.ligada).map((c) => c.id));
+  const visiveis = CAMADAS.filter((c) => ligadas.includes(c.id));
+  const linhas = visiveis.flatMap((c) => (c.linhas || []).map((chave) => ({ ...c, chave })));
+  const [suporte, resistencia] = [d.support_levels.at(-1), d.resistance_levels[0]];
+  const niveis = ligadas.includes('niveis') ? [suporte && ['Suporte', suporte], resistencia && ['Resistência', resistencia]].filter(Boolean) : [];
 
-/* ═══════════════════════════════════════════════════════════════════════
-   COMPONENTE PRINCIPAL
-   ═══════════════════════════════════════════════════════════════════════ */
-export default function TechnicalAnalysis() {
-  const [ticker, setTicker]   = useState('');
-  const [period, setPeriod]   = useState('3mo');
-  const [data, setData]       = useState(null);
-  const [loading, setLoading] = useState(false);
-  const [error, setError]     = useState('');
-  const [overlay, setOverlay] = useState({ sma20: true, sma50: true, bb: true, trend: true });
-  const [activeTab, setActiveTab] = useState('price'); // 'price' | 'rsi' | 'macd'
-
-  const toggleOverlay = (k) => setOverlay(prev => ({ ...prev, [k]: !prev[k] }));
-
-  const handleSearch = useCallback(async (e) => {
-    e?.preventDefault();
-    if (!ticker.trim()) return;
-    setLoading(true);
-    setError('');
-    setData(null);
-
-    try {
-      let res;
-      try {
-        const token = localStorage.getItem('investoria_token');
-        res = await fetch(
-          `/api/analise-tecnica/${ticker.trim().toUpperCase()}?period=${period}`, {
-            headers: { 'Authorization': `Bearer ${token}` }
-          }
-        );
-      } catch {
-        throw new Error(
-          'Não foi possível conectar ao servidor. Verifique se o backend está rodando em localhost:8000.'
-        );
-      }
-
-      // Tenta extrair o corpo como texto primeiro, depois tenta parsear como JSON
-      const bodyText = await res.text().catch(() => '');
-
-      if (!res.ok) {
-        let detail = `Erro ${res.status}`;
-        if (bodyText) {
-          try {
-            const errJson = JSON.parse(bodyText);
-            detail = errJson.detail || errJson.message || detail;
-          } catch {
-            detail = bodyText.slice(0, 200) || detail;
-          }
-        }
-        throw new Error(detail);
-      }
-
-      if (!bodyText) {
-        throw new Error('O servidor retornou uma resposta vazia. Tente novamente.');
-      }
-
-      let json;
-      try {
-        json = JSON.parse(bodyText);
-      } catch {
-        throw new Error('Resposta inválida do servidor (não é JSON). Tente novamente.');
-      }
-
-      setData(json);
-    } catch (err) {
-      setError(err.message);
-    } finally {
-      setLoading(false);
-    }
-  }, [ticker, period]);
-
-
-  const handleKey = (e) => { if (e.key === 'Enter') handleSearch(); };
-
-  /* ── Helpers de display ── */
-  const priceMin = data ? Math.min(...data.candles.map(c => c.low))   * 0.995 : 0;
-  const priceMax = data ? Math.max(...data.candles.map(c => c.high))  * 1.005 : 0;
-
-  const fibColors = {
-    '0%': '#94A3B8', '23%': '#F59E0B', '38%': '#FBBF24',
-    '50%': '#FB923C', '61%': '#F97316', '78%': '#EF4444', '100%': '#94A3B8',
-  };
-
-  const trendColor = data?.summary?.trend_direction === 'alta' ? '#10B981' : '#EF4444';
-  const rsiColor   = data?.summary?.rsi > 70 ? '#EF4444'
-                   : data?.summary?.rsi < 30 ? '#10B981' : '#FBBF24';
+  // A escala cobre os candles e tudo que estiver ligado.
+  const valores = d.candles.flatMap((c) => [c.low, c.high, ...linhas.map((l) => c[l.chave])]).concat(niveis.map((n) => n[1])).filter((v) => v !== null);
+  const [menor, maior] = [Math.min(...valores), Math.max(...valores)];
+  const folga = (maior - menor) * 0.04;
 
   return (
-    <div className="ta-page">
-      {/* ── Header ── */}
-      <header className="ta-header">
-        <div className="ta-header-left">
-          <Activity size={22} className="ta-header-icon" />
-          <div>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
-              <h1>Análise Técnica Automatizada</h1>
-              <Link to="/aprender/analise-tecnica" style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '0.75rem', fontWeight: 600, color: 'var(--ai-accent)', background: 'rgba(251,191,36,0.1)', padding: '4px 10px', borderRadius: '6px', textDecoration: 'none', border: '1px solid rgba(251,191,36,0.3)', transition: 'all 0.2s' }}>
-                <BookOpen size={16} /> Aprender Funcionalidade
-              </Link>
-            </div>
-            <p>Tendências · Suporte/Resistência · Fibonacci · Padrões de Candles</p>
-          </div>
-        </div>
-
-        {/* Barra de busca */}
-        <form className="ta-search-bar" onSubmit={handleSearch}>
-          <input
-            className="ta-search-input"
-            placeholder="Digite o ticker  (ex: PETR4)"
-            value={ticker}
-            onChange={e => setTicker(e.target.value.toUpperCase())}
-            onKeyDown={handleKey}
-            maxLength={10}
-          />
-          <div className="ta-period-select">
-            <select value={period} onChange={e => setPeriod(e.target.value)}>
-              <option value="1mo">1 mês</option>
-              <option value="3mo">3 meses</option>
-              <option value="6mo">6 meses</option>
-              <option value="1y">1 ano</option>
-            </select>
-            <ChevronDown size={14} className="ta-select-arrow" />
-          </div>
-          <button type="submit" className="ta-search-btn" disabled={loading || !ticker.trim()}>
-            {loading ? <Loader2 size={18} className="ta-spin" /> : <Search size={18} />}
-            {loading ? 'Analisando…' : 'Analisar'}
+    <Cartao titulo={`Preço de ${d.ticker}`} descricao="Cada vela é um dia: vazada quando fechou em alta, cheia quando fechou em queda">
+      <div className="ta-camadas" role="group" aria-label="Linhas do gráfico">
+        {CAMADAS.map((c) => (
+          <button
+            key={c.id} type="button" aria-pressed={ligadas.includes(c.id)}
+            onClick={() => setLigadas((l) => (l.includes(c.id) ? l.filter((x) => x !== c.id) : [...l, c.id]))}
+          >
+            <Amostra cor={c.cor} tracejada={c.tracejada} /> {c.nome}
           </button>
-        </form>
-      </header>
+        ))}
+      </div>
+      <Grafico
+        tamanho="alto" descricao={`Candles de ${d.ticker} no período`}
+        tabela={{
+          colunas: ['Data', 'Abertura', 'Máxima', 'Mínima', 'Fechamento'],
+          linhas: [...d.candles].reverse().map((c) => [data(c.date), moeda(c.open), moeda(c.high), moeda(c.low), moeda(c.close)]),
+        }}
+      >
+        <ComposedChart data={d.candles} margin={{ top: 8, right: 12, bottom: 0, left: 0 }}>
+          <CartesianGrid {...GRADE} />
+          <XAxis dataKey="date" {...EIXO} minTickGap={36} tickFormatter={diaMes} />
+          <YAxis {...EIXO} width={56} domain={[Math.max(0, menor - folga), maior + folga]} tickFormatter={reais} allowDataOverflow />
+          <Tooltip cursor={CURSOR} content={(
+            <Dica
+              titulo={(c) => data(c.date)}
+              linhas={(c) => [
+                { nome: 'Abertura', valor: moeda(c.open) }, { nome: 'Máxima', valor: moeda(c.high) }, { nome: 'Mínima', valor: moeda(c.low) },
+                { nome: 'Fechamento', valor: moeda(c.close) },
+                ...visiveis.filter((v) => v.linhas?.length === 1).map((v) => c[v.linhas[0]] !== null && { nome: v.nome, cor: v.cor, tracejada: v.tracejada, valor: moeda(c[v.linhas[0]]) }),
+                ligadas.includes('bollinger') && c.bb_lower !== null && { nome: 'Bandas', cor: 'var(--chart-banda)', tracejada: true, valor: `${numero(c.bb_lower)} a ${numero(c.bb_upper)}` },
+              ]}
+            />
+          )}
+          />
+          {niveis.map(([nome, valor]) => <ReferenceLine key={nome} y={valor} stroke="var(--text-muted)" strokeWidth={1.5} strokeDasharray="5 4" label={<RotuloDoNivel nome={nome} valor={valor} />} />)}
+          <Bar dataKey={(c) => [c.low, c.high]} shape={Vela} isAnimationActive={false} />
+          {linhas.map((l) => (
+            <Line key={l.chave} dataKey={l.chave} stroke={l.cor} strokeWidth={l.tracejada ? 1.5 : 2} strokeDasharray={l.tracejada ? '5 4' : undefined} dot={false} activeDot={false} isAnimationActive={false} />
+          ))}
+        </ComposedChart>
+      </Grafico>
+    </Cartao>
+  );
+}
 
-      {/* ── Estado vazio ── */}
-      {!data && !loading && !error && (
-        <div className="ta-empty">
-          <BarChart2 size={56} className="ta-empty-icon" />
-          <h2>Pronto para analisar</h2>
-          <p>Digite um ticker da B3 acima e selecione o período para gerar<br/>a análise técnica completa com gráficos e indicadores.</p>
-          <div className="ta-empty-examples">
-            {['PETR4','VALE3','BBAS3','ITUB4','WEGE3'].map(t => (
-              <button key={t} className="ta-example-chip"
-                onClick={() => { setTicker(t); }}>
-                {t}
-              </button>
-            ))}
-          </div>
-        </div>
+const EXTRAS = {
+  volume: {
+    nome: 'Volume', texto: 'Quantas ações trocaram de mão em cada dia. Movimento com volume alto costuma ter mais gente por trás.',
+    colunas: ['Volume'], linha: (c) => [numero(c.volume, 0)],
+  },
+  rsi: {
+    nome: 'RSI', texto: 'Vai de 0 a 100 e mede a força das altas contra as quedas em 14 dias. Acima de 70, subiu muito rápido; abaixo de 30, caiu muito rápido.',
+    colunas: ['RSI'], linha: (c) => [numero(c.rsi, 1)],
+  },
+  macd: {
+    nome: 'MACD', texto: 'Compara uma média rápida com uma lenta. Barras acima de zero mostram a alta ganhando força; abaixo, perdendo.',
+    colunas: ['MACD', 'Sinal', 'Diferença'], linha: (c) => [numero(c.macd), numero(c.signal), numero(c.histogram)],
+  },
+};
+
+function GraficoExtra({ d }) {
+  const [qual, setQual] = useState('volume');
+  const { texto, colunas, linha } = EXTRAS[qual];
+  const eixos = (
+    <>
+      <CartesianGrid {...GRADE} />
+      <XAxis dataKey="date" {...EIXO} minTickGap={36} tickFormatter={diaMes} />
+    </>
+  );
+  const dica = (linhas) => <Tooltip cursor={CURSOR} content={<Dica titulo={(c) => data(c.date)} linhas={linhas} />} />;
+  const margem = { top: 8, right: 12, bottom: 0, left: 0 };
+
+  return (
+    <Cartao
+      titulo={EXTRAS[qual].nome} descricao={texto}
+      acoes={<Segmentos rotulo="Indicador" valor={qual} aoMudar={setQual} opcoes={Object.entries(EXTRAS).map(([id, e]) => ({ id, nome: e.nome }))} />}
+    >
+      <Grafico
+        tamanho="baixo" descricao={`${EXTRAS[qual].nome} de ${d.ticker}`}
+        series={qual === 'macd' ? [{ nome: 'MACD', cor: 'var(--chart-1)' }, { nome: 'Sinal', cor: 'var(--chart-2)' }] : []}
+        tabela={{ colunas: ['Data', ...colunas], linhas: [...d.candles].reverse().map((c) => [data(c.date), ...linha(c)]) }}
+      >
+        {qual === 'volume' ? (
+          <ComposedChart data={d.candles} margin={margem}>
+            {eixos}
+            <YAxis {...EIXO} width={56} tickFormatter={(v) => moedaDoEixo(v).replace('R$', '').trim()} />
+            {dica((c) => [{ nome: 'Volume', valor: numero(c.volume, 0) }])}
+            <Bar dataKey="volume" fill="var(--chart-1)" maxBarSize={24} radius={[3, 3, 0, 0]} isAnimationActive={false} />
+          </ComposedChart>
+        ) : qual === 'rsi' ? (
+          <ComposedChart data={d.candles} margin={margem}>
+            {eixos}
+            <YAxis {...EIXO} width={56} domain={[0, 100]} ticks={[0, 30, 50, 70, 100]} />
+            {dica((c) => [{ nome: 'RSI', valor: numero(c.rsi, 1) }])}
+            {[70, 30].map((n) => <ReferenceLine key={n} y={n} stroke="var(--text-muted)" strokeWidth={1.5} strokeDasharray="5 4" />)}
+            <Line dataKey="rsi" stroke="var(--chart-1)" strokeWidth={2} dot={false} isAnimationActive={false} />
+          </ComposedChart>
+        ) : (
+          <ComposedChart data={d.candles} margin={margem}>
+            {eixos}
+            <YAxis {...EIXO} width={56} tickFormatter={(v) => numero(v, 1)} />
+            {dica((c) => [{ nome: 'MACD', cor: 'var(--chart-1)', valor: numero(c.macd) }, { nome: 'Sinal', cor: 'var(--chart-2)', valor: numero(c.signal) }, { nome: 'Diferença', valor: numero(c.histogram) }])}
+            <ReferenceLine y={0} stroke="var(--border-light)" />
+            <Bar dataKey="histogram" maxBarSize={24} isAnimationActive={false}>
+              {d.candles.map((c) => <Cell key={c.date} fill={c.histogram >= 0 ? ALTA : BAIXA} fillOpacity={0.55} />)}
+            </Bar>
+            <Line dataKey="macd" stroke="var(--chart-1)" strokeWidth={2} dot={false} isAnimationActive={false} />
+            <Line dataKey="signal" stroke="var(--chart-2)" strokeWidth={2} dot={false} isAnimationActive={false} />
+          </ComposedChart>
+        )}
+      </Grafico>
+    </Cartao>
+  );
+}
+
+function Niveis({ titulo, descricao, itens, atual }) {
+  const linhas = [...itens, { nome: 'Preço atual', valor: atual, atual: true }].sort((x, y) => y.valor - x.valor);
+  return (
+    <Cartao titulo={titulo} descricao={descricao}>
+      <ul className="ta-niveis">
+        {linhas.map((l) => (
+          <li key={`${l.nome}${l.valor}`} className={l.atual ? 'ta-nivel-atual' : ''}>
+            <span>{l.nome}</span><strong>{moeda(l.valor)}</strong>
+            <small>{l.atual ? '' : pct((l.valor / atual - 1) * 100, { casas: 1, sinal: true })}</small>
+          </li>
+        ))}
+      </ul>
+    </Cartao>
+  );
+}
+
+const TIPO_DO_PADRAO = {
+  alta: ['Costuma indicar alta', ChevronsUp, 'ui-lucro'],
+  baixa: ['Costuma indicar queda', ChevronsDown, 'ui-perda'],
+  neutro: ['Indecisão', Minus, 'ui-neutro'],
+};
+
+function Padroes({ itens }) {
+  const [todos, setTodos] = useState(false);
+  const recentes = [...itens].reverse();
+  return (
+    <Cartao titulo="Padrões de candles" descricao="Do mais recente para o mais antigo. Sozinhos, erram muito: use junto com o resto.">
+      {recentes.length === 0 && <p className="ui-nota">Nenhum padrão conhecido apareceu no período.</p>}
+      <ul className="ta-padroes">
+        {recentes.slice(0, todos ? undefined : 6).map((p) => {
+          const [nome, Icone, classe] = TIPO_DO_PADRAO[p.type];
+          return (
+            <li key={`${p.date}${p.pattern}`}>
+              <Icone size={17} className={classe} role="img" aria-label={nome} />
+              <div><strong>{p.pattern}</strong> <span>{p.desc}</span></div>
+              <time dateTime={p.date}>{diaMes(p.date)}</time>
+            </li>
+          );
+        })}
+      </ul>
+      {recentes.length > 6 && <Botao tipo="texto" pequeno onClick={() => setTodos(!todos)}>{todos ? 'Mostrar menos' : `Mostrar todos (${recentes.length})`}</Botao>}
+    </Cartao>
+  );
+}
+
+function Resultado({ d }) {
+  const { last_close: fechamento, rsi, trend_direction: tendencia } = d.summary;
+  const variacao = useMemo(() => (fechamento / d.candles[0].close - 1) * 100, [d, fechamento]);
+  const niveis = [...d.support_levels.map((valor) => ({ nome: 'Suporte', valor })), ...d.resistance_levels.map((valor) => ({ nome: 'Resistência', valor }))];
+  return (
+    <>
+      <div className="ui-indicadores">
+        <Indicador rotulo="Último fechamento" valor={moeda(fechamento)} detalhe={`Em ${data(d.candles.at(-1).date)}`} />
+        <Indicador rotulo="No período" valor={pct(variacao, { casas: 1, sinal: true })} detalhe={`A reta do período aponta para ${tendencia === 'alta' ? 'cima' : 'baixo'}`} />
+        <Indicador rotulo="RSI de 14 dias" valor={numero(rsi, 0)} detalhe={rsi === null ? 'Poucos pregões para calcular' : rsi > 70 ? 'Subiu muito rápido' : rsi < 30 ? 'Caiu muito rápido' : 'Sem exagero'} />
+        <Indicador rotulo="Suporte mais próximo" valor={moeda(d.support_levels.at(-1))} detalhe={d.support_levels.length ? `${pct((1 - d.support_levels.at(-1) / fechamento) * 100, { casas: 1 })} abaixo do preço` : 'Nenhum abaixo do preço'} />
+      </div>
+      <GraficoDePreco d={d} />
+      <GraficoExtra d={d} />
+      <div className="ui-grade">
+        <Niveis titulo="Suportes e resistências" descricao="Preços em que o movimento já parou antes" itens={niveis} atual={fechamento} />
+        <Niveis titulo="Retrações de Fibonacci" descricao={`Entre ${moeda(d.fib_range.low)} e ${moeda(d.fib_range.high)}, nos últimos 60 pregões`} itens={Object.entries(d.fibonacci).map(([nome, valor]) => ({ nome: nome.replace('.', ','), valor }))} atual={fechamento} />
+      </div>
+      <Padroes itens={d.patterns} />
+      <p className="ui-nota">Análise técnica descreve o que o preço já fez. Ela não garante o que vem depois e não é recomendação de compra ou venda. Dados do Yahoo Finance.</p>
+      <ConviteIA rota={`/dois-lados?ativo=${d.ticker}`} titulo={`E a empresa por trás de ${d.ticker}?`}>
+        O gráfico não mostra lucro nem dívida. A IA monta os argumentos a favor e contra, com os números de cada um.
+      </ConviteIA>
+    </>
+  );
+}
+
+export default function TechnicalAnalysis() {
+  const [ativo, abrir] = useAtivoDaUrl();
+  const [periodo, setPeriodo] = useState('6mo');
+  const { dados, isLoading, error, executar } = useBusca((sinal, t, p) => api(`/api/analise-tecnica/${encodeURIComponent(t)}?period=${p}`, { sinal }));
+  useEffect(() => { if (ativo) executar(ativo, periodo); }, [ativo, periodo, executar]);
+
+  return (
+    <Pagina
+      icone={LineChart} titulo="Análise Técnica" resumo={recursoDaRota('/analise-tecnica').resumo}
+      acoes={<Botao tipo="secundario" pequeno icone={BookOpen} para="/aprender/analise-tecnica">Como usar</Botao>}
+    >
+      <Cartao>
+        <BuscaAtivo key={ativo} inicial={ativo} isLoading={isLoading} aoBuscar={(t) => (t === ativo ? executar(t, periodo) : abrir(t))}>
+          <div className="ui-campo"><span className="ta-periodo">Período</span><Segmentos rotulo="Período" opcoes={PERIODOS} valor={periodo} aoMudar={setPeriodo} /></div>
+        </BuscaAtivo>
+      </Cartao>
+      {!ativo && (
+        <Cartao>
+          <Vazio icone={LineChart} titulo="Escolha um ativo para ver o gráfico">
+            Candles com médias móveis, RSI, MACD, suportes e resistências. Cada gráfico vem com uma explicação curta de como ler.
+          </Vazio>
+        </Cartao>
       )}
-
-      {/* ── Erro ── */}
-      {error && (
-        <div className="ta-error">
-          <AlertCircle size={20} />
-          <span>{error}</span>
-        </div>
-      )}
-
-      {/* ── Loading ── */}
-      {loading && (
-        <div className="ta-loading">
-          <Loader2 size={40} className="ta-spin" />
-          <p>Carregando dados e calculando indicadores…</p>
-        </div>
-      )}
-
-      {/* ══════════ CONTEÚDO PRINCIPAL ══════════ */}
-      {data && !loading && (
-        <div className="ta-content">
-
-          {/* ── Summary Cards ── */}
-          <div className="ta-summary-row">
-            <div className="ta-card ta-card-main">
-              <span className="ta-card-label">Último Fechamento</span>
-              <span className="ta-card-value">R$ {data.summary.last_close?.toFixed(2)}</span>
-            </div>
-            <div className="ta-card">
-              <span className="ta-card-label">Tendência</span>
-              <span className="ta-card-value" style={{ color: trendColor }}>
-                {data.summary.trend_direction === 'alta'
-                  ? <><TrendingUp size={18}/> Alta</>
-                  : <><TrendingDown size={18}/> Baixa</>}
-              </span>
-            </div>
-            <div className="ta-card">
-              <span className="ta-card-label">RSI (14)</span>
-              <span className="ta-card-value" style={{ color: rsiColor }}>
-                {data.summary.rsi?.toFixed(1)} · {data.summary.rsi_signal}
-              </span>
-            </div>
-            <div className="ta-card">
-              <span className="ta-card-label">Padrões Detectados</span>
-              <span className="ta-card-value">{data.patterns.length}</span>
-            </div>
-            <div className="ta-card">
-              <span className="ta-card-label">Suportes / Resistências</span>
-              <span className="ta-card-value">
-                {data.support_levels.length} / {data.resistance_levels.length}
-              </span>
-            </div>
-          </div>
-
-          {/* ── Grid principal ── */}
-          <div className="ta-main-grid">
-
-            {/* ── Coluna esquerda: gráficos ── */}
-            <div className="ta-chart-col">
-
-              {/* Controles de overlay */}
-              <div className="ta-controls">
-                <span className="ta-controls-label">Sobreposições:</span>
-                {[
-                  { k: 'sma20', label: 'MM20', color: '#FBBF24' },
-                  { k: 'sma50', label: 'MM50', color: '#8B5CF6' },
-                  { k: 'bb',    label: 'Bollinger', color: '#38BDF8' },
-                  { k: 'trend', label: 'Tendência', color: '#10B981' },
-                ].map(({ k, label, color }) => (
-                  <button
-                    key={k}
-                    className={`ta-overlay-btn ${overlay[k] ? 'active' : ''}`}
-                    style={overlay[k] ? { borderColor: color, color } : {}}
-                    onClick={() => toggleOverlay(k)}
-                  >
-                    {label}
-                  </button>
-                ))}
-
-                {/* Abas de sub-gráfico */}
-                <div className="ta-tab-group">
-                  {[
-                    { id: 'price', label: 'Preço' },
-                    { id: 'rsi',   label: 'RSI' },
-                    { id: 'macd',  label: 'MACD' },
-                  ].map(t => (
-                    <button
-                      key={t.id}
-                      className={`ta-tab-btn ${activeTab === t.id ? 'active' : ''}`}
-                      onClick={() => setActiveTab(t.id)}
-                    >
-                      {t.label}
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              {/* ── Gráfico de Preço (Candles) ── */}
-              {activeTab === 'price' && (
-                <div className="ta-chart-box">
-                  <h3 className="ta-chart-title">
-                    {data.ticker} · Candlestick + Indicadores
-                  </h3>
-                  <ResponsiveContainer width="100%" height={420}>
-                    <ComposedChart data={data.candles} margin={{ top: 10, right: 16, left: 0, bottom: 0 }}>
-                      <CartesianGrid strokeDasharray="3 3" stroke="rgba(255,255,255,0.05)" />
-                      <XAxis
-                        dataKey="date"
-                        tick={{ fill: '#64748B', fontSize: 11 }}
-                        tickFormatter={v => v.slice(5)}
-                        interval="preserveStartEnd"
-                      />
-                      <YAxis
-                        domain={[priceMin, priceMax]}
-                        tick={{ fill: '#64748B', fontSize: 11 }}
-                        tickFormatter={v => `R$${v.toFixed(0)}`}
-                        width={68}
-                        yAxisId="price"
-                      />
-                      <YAxis yAxisId="vol" orientation="right" hide />
-                      <Tooltip content={<CandleTooltip />} />
-
-                      {/* Volume (fundo) */}
-                      <Bar dataKey="volume" yAxisId="vol" fill="rgba(100,116,139,0.15)"
-                           radius={[2,2,0,0]} />
-
-                      {/* Bollinger Bands */}
-                      {overlay.bb && <>
-                        <Line yAxisId="price" dataKey="bb_upper" stroke="#38BDF8"
-                              strokeWidth={1} dot={false} strokeDasharray="4 3" name="BB Superior" />
-                        <Line yAxisId="price" dataKey="bb_lower" stroke="#38BDF8"
-                              strokeWidth={1} dot={false} strokeDasharray="4 3" name="BB Inferior" />
-                        <Line yAxisId="price" dataKey="bb_mid"   stroke="#38BDF888"
-                              strokeWidth={1} dot={false} name="BB Médio" />
-                      </>}
-
-                      {/* Médias Móveis */}
-                      {overlay.sma20 && (
-                        <Line yAxisId="price" dataKey="sma20" stroke="#FBBF24"
-                              strokeWidth={1.5} dot={false} name="MM20" />
-                      )}
-                      {overlay.sma50 && (
-                        <Line yAxisId="price" dataKey="sma50" stroke="#8B5CF6"
-                              strokeWidth={1.5} dot={false} name="MM50" />
-                      )}
-
-                      {/* Linha de Tendência */}
-                      {overlay.trend && (
-                        <Line yAxisId="price" dataKey="trend" stroke={trendColor}
-                              strokeWidth={1.5} dot={false} strokeDasharray="6 3" name="Tendência" />
-                      )}
-
-                      {/* Suporte */}
-                      {data.support_levels.map((lvl, i) => (
-                        <ReferenceLine key={`s${i}`} yAxisId="price" y={lvl}
-                          stroke="#10B981" strokeDasharray="5 3" strokeWidth={1.2}
-                          label={{ value: `S R$${lvl}`, fill: '#10B981', fontSize: 10, position: 'insideTopLeft' }}
-                        />
-                      ))}
-
-                      {/* Resistência */}
-                      {data.resistance_levels.map((lvl, i) => (
-                        <ReferenceLine key={`r${i}`} yAxisId="price" y={lvl}
-                          stroke="#EF4444" strokeDasharray="5 3" strokeWidth={1.2}
-                          label={{ value: `R R$${lvl}`, fill: '#EF4444', fontSize: 10, position: 'insideTopLeft' }}
-                        />
-                      ))}
-
-                      {/* Fibonacci */}
-                      {Object.entries(data.fibonacci).map(([ratio, lvl]) => (
-                        <ReferenceLine key={`fib${ratio}`} yAxisId="price" y={lvl}
-                          stroke={fibColors[ratio] || '#FBBF24'} strokeDasharray="2 4"
-                          strokeWidth={1} opacity={0.6}
-                          label={{ value: `Fib ${ratio}`, fill: fibColors[ratio] || '#FBBF24', fontSize: 9, position: 'insideBottomRight' }}
-                        />
-                      ))}
-
-                      <Legend wrapperStyle={{ fontSize: '11px', color: '#94A3B8' }} />
-                    </ComposedChart>
-                  </ResponsiveContainer>
-                </div>
-              )}
-
-              {/* ── RSI ── */}
-              {activeTab === 'rsi' && (
-                <div className="ta-chart-box">
-                  <h3 className="ta-chart-title">RSI (14) — Índice de Força Relativa</h3>
-                  <p className="ta-chart-hint">
-                    Acima de 70 = Sobrecomprado · Abaixo de 30 = Sobrevendido
-                  </p>
-                  <ResponsiveContainer width="100%" height={340}>
-                    <ComposedChart data={data.candles} margin={{ top: 10, right: 16, left: 0, bottom: 0 }}>
-                      <CartesianGrid strokeDasharray="3 3" stroke="rgba(255,255,255,0.05)" />
-                      <XAxis dataKey="date" tick={{ fill: '#64748B', fontSize: 11 }}
-                             tickFormatter={v => v.slice(5)} interval="preserveStartEnd" />
-                      <YAxis domain={[0, 100]} tick={{ fill: '#64748B', fontSize: 11 }} width={40} />
-                      <Tooltip formatter={(v) => [v?.toFixed(1), 'RSI']} />
-                      <ReferenceLine y={70} stroke="#EF4444" strokeDasharray="4 2"
-                        label={{ value: 'Sobrecomprado 70', fill: '#EF4444', fontSize: 10 }} />
-                      <ReferenceLine y={30} stroke="#10B981" strokeDasharray="4 2"
-                        label={{ value: 'Sobrevendido 30', fill: '#10B981', fontSize: 10 }} />
-                      <ReferenceLine y={50} stroke="#475569" strokeDasharray="2 4" />
-                      <Line dataKey="rsi" stroke="#FBBF24" strokeWidth={2} dot={false} name="RSI" />
-                    </ComposedChart>
-                  </ResponsiveContainer>
-                </div>
-              )}
-
-              {/* ── MACD ── */}
-              {activeTab === 'macd' && (
-                <div className="ta-chart-box">
-                  <h3 className="ta-chart-title">MACD (12,26,9)</h3>
-                  <p className="ta-chart-hint">
-                    Histograma verde = momento de alta · Vermelho = momento de baixa
-                  </p>
-                  <ResponsiveContainer width="100%" height={340}>
-                    <ComposedChart data={data.candles} margin={{ top: 10, right: 16, left: 0, bottom: 0 }}>
-                      <CartesianGrid strokeDasharray="3 3" stroke="rgba(255,255,255,0.05)" />
-                      <XAxis dataKey="date" tick={{ fill: '#64748B', fontSize: 11 }}
-                             tickFormatter={v => v.slice(5)} interval="preserveStartEnd" />
-                      <YAxis tick={{ fill: '#64748B', fontSize: 11 }} width={50} />
-                      <Tooltip formatter={(v, n) => [v?.toFixed(4), n]} />
-                      <ReferenceLine y={0} stroke="#475569" />
-                      <Bar dataKey="histogram" name="Histograma"
-                           fill="#10B981"
-                           radius={[2,2,0,0]}
-                           // Recharts doesn't support dynamic fill per bar without custom shape, use opacity trick
-                      />
-                      <Line dataKey="macd"   stroke="#FBBF24" strokeWidth={1.8} dot={false} name="MACD" />
-                      <Line dataKey="signal" stroke="#EF4444" strokeWidth={1.8} dot={false} name="Sinal" />
-                      <Legend wrapperStyle={{ fontSize: '11px', color: '#94A3B8' }} />
-                    </ComposedChart>
-                  </ResponsiveContainer>
-                </div>
-              )}
-            </div>
-
-            {/* ── Coluna direita: painéis ── */}
-            <div className="ta-side-col">
-
-              {/* Fibonacci */}
-              <div className="ta-panel">
-                <h3 className="ta-panel-title">
-                  <Layers size={15} /> Retrações de Fibonacci
-                </h3>
-                <p className="ta-panel-hint">
-                  Range: R$ {data.fib_range.low.toFixed(2)} → R$ {data.fib_range.high.toFixed(2)}
-                </p>
-                <div className="ta-fib-list">
-                  {Object.entries(data.fibonacci).map(([ratio, lvl]) => {
-                    const last = data.summary.last_close;
-                    const isNear = Math.abs(lvl - last) / last < 0.012;
-                    return (
-                      <div key={ratio} className={`ta-fib-row ${isNear ? 'near' : ''}`}>
-                        <span className="ta-fib-ratio"
-                              style={{ color: fibColors[ratio] || '#FBBF24' }}>
-                          {ratio}
-                        </span>
-                        <div className="ta-fib-bar-wrap">
-                          <div className="ta-fib-bar"
-                               style={{ width: `${ratio.replace('%','') || 0}%`,
-                                        background: fibColors[ratio] || '#FBBF24' }} />
-                        </div>
-                        <span className="ta-fib-price">R$ {lvl.toFixed(2)}</span>
-                        {isNear && <span className="ta-fib-near-badge">← atual</span>}
-                      </div>
-                    );
-                  })}
-                </div>
-              </div>
-
-              {/* Suporte & Resistência */}
-              <div className="ta-panel">
-                <h3 className="ta-panel-title">
-                  <Minus size={15} /> Suporte & Resistência
-                </h3>
-                <div className="ta-levels-section">
-                  <p className="ta-levels-subtitle loss">Resistências</p>
-                  {data.resistance_levels.slice().reverse().map((lvl, i) => (
-                    <div key={i} className="ta-level-row resistance">
-                      <span className="ta-level-bar" />
-                      <span>R$ {lvl.toFixed(2)}</span>
-                    </div>
-                  ))}
-                  <div className="ta-current-price-marker">
-                    ◆ R$ {data.summary.last_close.toFixed(2)} (atual)
-                  </div>
-                  {data.support_levels.slice().reverse().map((lvl, i) => (
-                    <div key={i} className="ta-level-row support">
-                      <span className="ta-level-bar" />
-                      <span>R$ {lvl.toFixed(2)}</span>
-                    </div>
-                  ))}
-                  <p className="ta-levels-subtitle profit">Suportes</p>
-                </div>
-              </div>
-
-              {/* Padrões detectados */}
-              <div className="ta-panel">
-                <h3 className="ta-panel-title">
-                  <AlertCircle size={15} /> Padrões de Candles
-                </h3>
-                {data.patterns.length === 0 ? (
-                  <p className="ta-panel-empty">Nenhum padrão detectado no período.</p>
-                ) : (
-                  <div className="ta-patterns-list">
-                    {[...data.patterns].reverse().map((p, i) => (
-                      <PatternBadge key={i} p={p} />
-                    ))}
-                  </div>
-                )}
-              </div>
-
-            </div>
-          </div>
-        </div>
-      )}
-    </div>
+      <Falha erro={error} repetir={() => executar(ativo, periodo)} />
+      {isLoading && !dados && <Carregando linhas={5} texto={`Calculando os indicadores de ${ativo}…`} />}
+      {dados && !error && <Resultado key={dados.ticker} d={dados} />}
+    </Pagina>
   );
 }

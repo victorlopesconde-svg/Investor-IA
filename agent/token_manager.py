@@ -1,125 +1,73 @@
 """
 token_manager.py
-Gerencia a contagem, reset e validação de limites de tokens de IA para cada plano de usuário.
+Cota mensal de tokens de IA de cada plano.
+
+O limite vem do plano ATUAL (billing.py), não de um valor gravado no usuário: quando a assinatura
+termina, a cota vira zero no mesmo instante.
 """
 import logging
 from datetime import datetime, timedelta, timezone
-from fastapi import HTTPException
+from typing import Any, Dict
+
+import notifications_db
+from erros import CotaEsgotada
 
 logger = logging.getLogger(__name__)
 
-# Mapeamento padrão de limites de tokens por Role
+CICLO_DIAS = 30
+
+# Tokens de IA por ciclo de 30 dias. O plano gratuito não tem IA.
 ROLE_LIMITS = {
-    "admin": 999999999,  # Sem limites práticos
-    "elite": 15000000,   # 15M
-    "pro": 5000000,      # 5M
-    "free": 50000,       # 50k
-    "viewer": 0,
+    "admin": 999_999_999,
+    "elite": 15_000_000,
+    "pro": 5_000_000,
+    "free": 0,
 }
 
-def get_db_connection():
-    # Banco central único (PostgreSQL), compartilhado com notifications_db.py
-    import notifications_db
-    return notifications_db._connect()
 
-def check_and_reset_tokens(client_id: str) -> dict:
-    """
-    Verifica se a cota do usuário deve ser resetada.
-    Retorna o registro atualizado do usuário.
-    """
-    conn = get_db_connection()
-    try:
-        row = conn.execute("SELECT * FROM users WHERE client_id = ?", (client_id,)).fetchone()
-        if not row:
-            return None
-            
-        user = dict(row)
-        reset_date_str = user.get("token_reset_date")
-        now = datetime.now(timezone.utc)
-        
-        should_reset = False
-        if not reset_date_str:
-            should_reset = True
-        else:
-            try:
-                # Trata timezone se presente, senão adiciona UTC
-                reset_date = datetime.fromisoformat(reset_date_str)
-                if reset_date.tzinfo is None:
-                    reset_date = reset_date.replace(tzinfo=timezone.utc)
-                if now >= reset_date:
-                    should_reset = True
-            except Exception as e:
-                logger.error(f"[TokenManager] Erro ao parsear data de reset: {e}")
-                should_reset = True
-                
-        if should_reset:
-            # Próximo reset é daqui a 30 dias
-            next_reset = (now + timedelta(days=30)).isoformat()
-            role = user.get("role") or "free"
-            limit = ROLE_LIMITS.get(role, 50000)
-            
-            conn.execute(
-                "UPDATE users SET tokens_used = 0, token_limit = ?, token_reset_date = ? WHERE client_id = ?",
-                (limit, next_reset, client_id)
-            )
-            conn.commit()
-            logger.info(f"[TokenManager] Cota de tokens do usuário {client_id} resetada para o limite original do plano: {limit}. Novo reset em {next_reset}.")
-            
-            # Recarrega dados atualizados
-            row = conn.execute("SELECT * FROM users WHERE client_id = ?", (client_id,)).fetchone()
-            user = dict(row) if row else None
-            
-        return user
-    finally:
-        conn.close()
+def situacao_cota(user: Dict, plano: str) -> Dict[str, Any]:
+    """Limite, consumo e data de renovação da cota, para a tela de assinatura."""
+    limite = ROLE_LIMITS.get(plano, 0)
+    renova_em = user.get("token_reset_date")
+    usados = user.get("tokens_used") or 0
+    if not renova_em or renova_em <= datetime.now(timezone.utc).isoformat():
+        usados, renova_em = 0, None  # ciclo vencido: recomeça no próximo uso
+    return {
+        "limite": limite,
+        "usados": min(usados, limite),
+        "percentual": round(min(100.0, usados / limite * 100), 1) if limite else 0,
+        "renova_em": renova_em,
+    }
 
-def has_enough_tokens(client_id: str) -> bool:
-    """
-    Verifica se o usuário possui cota disponível para requisições de IA.
-    """
-    user = check_and_reset_tokens(client_id)
-    if not user:
-        return False
-        
-    limit = user.get("token_limit") or 0
-    used = user.get("tokens_used") or 0
-    
-    return used < limit
 
-def verify_user_tokens(client_id: str):
-    """
-    FastAPI Helper: Lança HTTPException 403 se o usuário ultrapassou seu limite de tokens.
-    """
-    user = check_and_reset_tokens(client_id)
-    if not user:
-        raise HTTPException(status_code=404, detail="Usuário não encontrado.")
-        
-    limit = user.get("token_limit") or 0
-    used = user.get("tokens_used") or 0
-    
-    if used >= limit:
-        role_label = (user.get("role") or "free").capitalize()
-        raise HTTPException(
-            status_code=403,
-            detail=f"Limite de tokens esgotado para o seu plano ({role_label}). Limite mensal: {limit:,} tokens. Consumido: {used:,} tokens."
+def verificar_cota(client_id: str, plano: str) -> None:
+    """Abre um ciclo novo se o anterior venceu e lança CotaEsgotada se não houver saldo."""
+    limite = ROLE_LIMITS.get(plano, 0)
+    agora = datetime.now(timezone.utc)
+    with notifications_db.transacao() as conn:
+        # Datas em ISO/UTC no mesmo formato: a comparação de texto respeita a ordem do tempo.
+        conn.execute(
+            """UPDATE users SET tokens_used = 0, token_reset_date = ?
+               WHERE client_id = ? AND (token_reset_date IS NULL OR token_reset_date <= ?)""",
+            ((agora + timedelta(days=CICLO_DIAS)).isoformat(), client_id, agora.isoformat()),
         )
+        linha = conn.execute(
+            "SELECT COALESCE(tokens_used, 0) AS usados, token_reset_date FROM users WHERE client_id = ?", (client_id,)
+        ).fetchone()
+    if not linha or linha["usados"] >= limite:
+        quando = datetime.fromisoformat(linha["token_reset_date"]).strftime("%d/%m/%Y") if linha else ""
+        dica = " Se precisar de mais, o plano Elite tem o triplo da cota." if plano == "pro" else ""
+        raise CotaEsgotada(f"Você usou toda a sua cota de IA deste ciclo. Ela renova em {quando}.{dica}")
 
-def consume_tokens(client_id: str, tokens: int):
-    """
-    Debita/Soma os tokens utilizados no banco de dados para o usuário.
-    """
+
+def consume_tokens(client_id: str, tokens: int) -> None:
+    """Debita os tokens usados. Uma falha aqui não pode derrubar a resposta que o usuário já recebeu."""
     if tokens <= 0:
         return
-        
-    conn = get_db_connection()
     try:
-        conn.execute(
-            "UPDATE users SET tokens_used = COALESCE(tokens_used, 0) + ? WHERE client_id = ?",
-            (tokens, client_id)
-        )
-        conn.commit()
-        logger.info(f"[TokenManager] Usuário {client_id} consumiu {tokens} tokens.")
+        with notifications_db.transacao() as conn:
+            conn.execute(
+                "UPDATE users SET tokens_used = COALESCE(tokens_used, 0) + ? WHERE client_id = ?", (tokens, client_id)
+            )
     except Exception as e:
-        logger.error(f"[TokenManager] Falha ao registrar consumo de tokens: {e}")
-    finally:
-        conn.close()
+        logger.error("[TokenManager] Falha ao registrar consumo de tokens: %s", type(e).__name__)

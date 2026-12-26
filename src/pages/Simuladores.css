@@ -1,0 +1,11 @@
+/* Simuladores. Prefixo: sim- */
+.sim-emissao { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin-top: 18px; font-size: .88rem; color: var(--text-secondary); }
+.sim-taxas { margin-top: 18px; padding-top: 14px; border-top: 1px solid var(--border-color); }
+.sim-taxas summary { cursor: pointer; font-size: .86rem; color: var(--text-secondary); }
+.sim-taxas summary:hover { color: var(--text-primary); }
+.sim-taxas .ui-formulario { margin: 14px 0 10px; }
+.sim-empate { margin-top: 18px; }
+.sim-empate strong { color: var(--text-primary); }
+.sim-lembretes { padding-left: 18px; display: flex; flex-direction: column; gap: 10px; font-size: .9rem; color: var(--text-secondary); }
+.sim-lembretes strong { color: var(--text-primary); }
+.sim-lembretes a { color: var(--ai-accent); }

@@ -1,158 +1,147 @@
-import React, { useState, useEffect } from 'react';
-import { BrowserRouter, Routes, Route, Navigate, Outlet } from 'react-router-dom';
+import { Compass } from 'lucide-react';
+import { lazy, Suspense } from 'react';
+import { BrowserRouter, Navigate, Outlet, Route, Routes, useLocation } from 'react-router-dom';
+import LimiteDeErro from './components/LimiteDeErro';
+import { SoAssinante } from './components/Paywall';
+import TelaDeEspera from './components/TelaDeEspera';
+import { Botao, Pagina, Vazio } from './components/ui';
+import { ContaProvider, useConta } from './context/ContaContext';
 import { ThemeProvider } from './context/ThemeContext';
 import MainLayout from './layouts/MainLayout';
-import Chat from './pages/Chat';
-import TechnicalAnalysis from './pages/TechnicalAnalysis';
-import Backtesting from './pages/Backtesting';
-import Settings from './pages/Settings';
-import Insights from './pages/Insights';
-import { Auth } from './pages/Auth';
-import LandingPage from './pages/LandingPage';
-import { TrendingUp, DollarSign } from 'lucide-react';
+import PublicLayout from './layouts/PublicLayout';
 
-import MagicFormula from './components/MagicFormula';
-import CompareStocks from './components/CompareStocks';
-import BasicIndicators from './pages/BasicIndicators';
-import LearnTechnicalAnalysis from './pages/LearnTechnicalAnalysis';
-import LearnBacktesting from './pages/LearnBacktesting';
-import LearnInsights from './pages/LearnInsights';
+// Cada tela é baixada só quando é aberta: a página inicial não carrega gráficos nem o chat.
+const LandingPage = lazy(() => import('./pages/LandingPage'));
+const Auth = lazy(() => import('./pages/Auth'));
+const DefinirSenha = lazy(() => import('./pages/DefinirSenha'));
+const ConfirmarEmail = lazy(() => import('./pages/ConfirmarEmail'));
+const Obrigado = lazy(() => import('./pages/Obrigado'));
+const Planos = lazy(() => import('./pages/Planos'));
+const Termos = lazy(() => import('./pages/Termos'));
+const Privacidade = lazy(() => import('./pages/Privacidade'));
 
-// Componente para proteger rotas privadas
-function ProtectedRoute({ isAuthenticated }) {
-  return isAuthenticated ? <Outlet /> : <Navigate to="/landing" replace />;
+const Carteira = lazy(() => import('./pages/Carteira'));
+const PrecoJusto = lazy(() => import('./pages/PrecoJusto'));
+const Market = lazy(() => import('./pages/Market'));
+const Simuladores = lazy(() => import('./pages/Simuladores'));
+const CompareStocks = lazy(() => import('./components/CompareStocks'));
+const MagicFormula = lazy(() => import('./components/MagicFormula'));
+const TechnicalAnalysis = lazy(() => import('./pages/TechnicalAnalysis'));
+const Backtesting = lazy(() => import('./pages/Backtesting'));
+const Insights = lazy(() => import('./pages/Insights'));
+const Settings = lazy(() => import('./pages/Settings'));
+const BasicIndicators = lazy(() => import('./pages/BasicIndicators'));
+const LearnTechnicalAnalysis = lazy(() => import('./pages/LearnTechnicalAnalysis'));
+const LearnBacktesting = lazy(() => import('./pages/LearnBacktesting'));
+const LearnInsights = lazy(() => import('./pages/LearnInsights'));
+
+const Chat = lazy(() => import('./pages/Chat'));
+const RaioX = lazy(() => import('./pages/RaioX'));
+const DoisLados = lazy(() => import('./pages/DoisLados'));
+const Documentos = lazy(() => import('./pages/Documentos'));
+
+/** Assinante começa no chat; quem usa de graça, na carteira. */
+function Inicio() {
+  const { logado, carregando, assinante } = useConta();
+  if (!logado) return <Navigate to="/landing" replace />;
+  if (carregando) return <TelaDeEspera />;
+  return <Navigate to={assinante ? '/chat' : '/carteira'} replace />;
 }
 
-// Componente para redirecionar usuários logados tentando acessar rotas públicas
-function PublicRoute({ isAuthenticated }) {
-  return !isAuthenticated ? <Outlet /> : <Navigate to="/chat" replace />;
+function SoLogado() {
+  const { logado, motivoDaSaida } = useConta();
+  const local = useLocation();
+  if (logado) return <Outlet />;
+  if (motivoDaSaida === 'saiu') return <Navigate to="/landing" replace />;
+  return <Navigate to="/login" replace state={{ de: local.pathname + local.search + local.hash }} />;
 }
 
-function App() {
-  const [isAuthenticated, setIsAuthenticated] = useState(false);
-  const [loading, setLoading] = useState(true);
-  const [transitioning, setTransitioning] = useState(false);
-  const [transitionType, setTransitionType] = useState(''); // 'login' or 'logout'
+/** Depois de entrar, volta para a tela que a pessoa tentou abrir. */
+function SoVisitante() {
+  const { logado } = useConta();
+  const { state } = useLocation();
+  return logado ? <Navigate to={state?.de || '/'} replace /> : <Outlet />;
+}
 
-  useEffect(() => {
-    const token = localStorage.getItem('investoria_token');
-    if (!token) {
-      setIsAuthenticated(false);
-      setLoading(false);
-      return;
-    }
-    // Valida o token com o backend ao iniciar o app
-    fetch('/api/chat/conversas/validate-token', {
-      headers: { 'Authorization': `Bearer ${token}` }
-    })
-    .then(res => {
-      if (res.status === 401 || res.status === 403) {
-        // Token inválido ou expirado — faz logout automático
-        localStorage.removeItem('investoria_token');
-        localStorage.removeItem('investoria_client_id');
-        setIsAuthenticated(false);
-      } else {
-        setIsAuthenticated(true);
-      }
-    })
-    .catch(() => {
-      // Se o backend não responde, assume autenticado (offline fallback)
-      setIsAuthenticated(true);
-    })
-    .finally(() => setLoading(false));
-  }, []);
+/** Telas abertas a todos: com o menu completo para quem entrou, com o topo simples para quem não entrou. */
+function LayoutAberto() {
+  const { logado } = useConta();
+  return logado ? <MainLayout /> : <PublicLayout />;
+}
 
-  // Escuta evento de logout forçado (ex: token expirado durante uso)
-  useEffect(() => {
-    const handleForceLogout = () => {
-      setTransitionType('logout');
-      setTransitioning(true);
-      setTimeout(() => {
-        setIsAuthenticated(false);
-        setTransitioning(false);
-      }, 2000);
-    };
-    window.addEventListener('investoria:logout', handleForceLogout);
-    return () => window.removeEventListener('investoria:logout', handleForceLogout);
-  }, []);
-
-  const handleLoginSuccess = () => {
-    setTransitionType('login');
-    setTransitioning(true);
-    setTimeout(() => {
-      setIsAuthenticated(true);
-      setTransitioning(false);
-    }, 2000);
-  };
-
-  if (loading) return null;
-
-  if (transitioning) {
-    return (
-      <div className="flex flex-col items-center justify-center min-h-screen bg-[#0A0F1C] text-white font-sans">
-        <div className="relative flex items-center justify-center mb-8">
-          {/* Animated Glow / Orbit */}
-          <div className="absolute w-28 h-28 rounded-full border-2 border-t-[#FBBF24] border-r-transparent border-b-[#334155] border-l-transparent animate-spin duration-1000"></div>
-          <div className="absolute w-24 h-24 rounded-full border border-dashed border-[#475569] animate-spin duration-[3000ms] reverse"></div>
-          
-          {/* Investment Icon in the center */}
-          <div className="w-16 h-16 rounded-full bg-[#121A2F]/90 border border-[#FBBF24]/30 flex items-center justify-center shadow-lg shadow-amber-500/10">
-            {transitionType === 'login' ? (
-              <TrendingUp className="w-8 h-8 text-[#FBBF24] animate-pulse" />
-            ) : (
-              <DollarSign className="w-8 h-8 text-[#EF4444] animate-pulse" />
-            )}
-          </div>
-        </div>
-        <h2 className="text-xl font-bold tracking-tight mb-2">
-          {transitionType === 'login' ? 'Acessando plataforma...' : 'Saindo do sistema...'}
-        </h2>
-        <p className="text-sm text-[#94A3B8]">
-          {transitionType === 'login' ? 'Carregando suas análises e insights' : 'Encerrando sua sessão com segurança'}
-        </p>
-      </div>
-    );
-  }
-
+function NaoEncontrada() {
   return (
-    <ThemeProvider>
-      <BrowserRouter>
-        <Routes>
-          {/* Rota da Landing Page (sempre pública) */}
-          <Route path="/landing" element={<LandingPage />} />
-
-          {/* Rota Pública (Apenas se não autenticado) */}
-          <Route element={<PublicRoute isAuthenticated={isAuthenticated} />}>
-            <Route path="/login" element={<Auth onLoginSuccess={handleLoginSuccess} />} />
-          </Route>
-
-          {/* Rotas Privadas/Protegidas */}
-          <Route element={<ProtectedRoute isAuthenticated={isAuthenticated} />}>
-            <Route path="/" element={<MainLayout />}>
-              <Route index element={<Navigate to="/chat" replace />} />
-              <Route path="chat" element={<Chat />} />
-              <Route path="analise-tecnica" element={<TechnicalAnalysis />} />
-              <Route path="backtesting" element={<Backtesting />} />
-              <Route path="insights" element={<Insights />} />
-              <Route path="configuracoes" element={<Settings />} />
-              <Route path="formula-magica" element={<MagicFormula />} />
-              <Route path="comparacao" element={<CompareStocks />} />
-              <Route path="indicadores-basicos" element={<BasicIndicators />} />
-              
-              {/* Tutoriais (Aprender Funcionalidade) */}
-              <Route path="aprender/analise-tecnica" element={<LearnTechnicalAnalysis />} />
-              <Route path="aprender/backtesting" element={<LearnBacktesting />} />
-              <Route path="aprender/insights" element={<LearnInsights />} />
-            </Route>
-          </Route>
-
-          {/* Redirecionamento Padrão */}
-          <Route path="*" element={<Navigate to={isAuthenticated ? "/chat" : "/landing"} replace />} />
-        </Routes>
-      </BrowserRouter>
-    </ThemeProvider>
+    <Pagina titulo="Página não encontrada" largura="estreito">
+      <Vazio icone={Compass} titulo="Esta página não existe" acoes={<Botao para="/">Voltar ao início</Botao>}>
+        O endereço pode ter mudado ou sido digitado errado.
+      </Vazio>
+    </Pagina>
   );
 }
 
-export default App;
+const assinantes = (rota, tela) => <Route path={rota} element={<SoAssinante rota={rota}>{tela}</SoAssinante>} />;
+
+function Rotas() {
+  return (
+    <Suspense fallback={<TelaDeEspera />}>
+      <Routes>
+        <Route path="/" element={<Inicio />} />
+        <Route path="/landing" element={<LandingPage />} />
+        <Route path="/definir-senha" element={<DefinirSenha />} />
+        <Route path="/confirmar-email" element={<ConfirmarEmail />} />
+        <Route path="/obrigado" element={<Obrigado />} />
+
+        <Route element={<SoVisitante />}>
+          <Route path="/login" element={<Auth />} />
+        </Route>
+
+        <Route element={<LayoutAberto />}>
+          <Route path="/planos" element={<Planos />} />
+          <Route path="/simuladores" element={<Simuladores />} />
+          <Route path="/mercado" element={<Market />} />
+          <Route path="/indicadores-basicos" element={<BasicIndicators />} />
+          <Route path="/aprender/analise-tecnica" element={<LearnTechnicalAnalysis />} />
+          <Route path="/aprender/backtesting" element={<LearnBacktesting />} />
+          <Route path="/aprender/insights" element={<LearnInsights />} />
+          <Route path="/termos" element={<Termos />} />
+          <Route path="/privacidade" element={<Privacidade />} />
+          <Route path="*" element={<NaoEncontrada />} />
+        </Route>
+
+        <Route element={<SoLogado />}>
+          <Route element={<MainLayout />}>
+            <Route path="/carteira" element={<Carteira />} />
+            <Route path="/preco-justo" element={<PrecoJusto />} />
+            <Route path="/comparacao" element={<CompareStocks />} />
+            <Route path="/formula-magica" element={<MagicFormula />} />
+            <Route path="/analise-tecnica" element={<TechnicalAnalysis />} />
+            <Route path="/backtesting" element={<Backtesting />} />
+            <Route path="/insights" element={<Insights />} />
+            <Route path="/configuracoes" element={<Settings />} />
+
+            {/* Telas com IA: só para assinantes (o servidor também confere). */}
+            {assinantes('/chat', <Chat />)}
+            {assinantes('/raio-x', <RaioX />)}
+            {assinantes('/dois-lados', <DoisLados />)}
+            {assinantes('/documentos', <Documentos />)}
+          </Route>
+        </Route>
+      </Routes>
+    </Suspense>
+  );
+}
+
+export default function App() {
+  return (
+    <ThemeProvider>
+      <LimiteDeErro>
+        <BrowserRouter>
+          <ContaProvider>
+            <Rotas />
+          </ContaProvider>
+        </BrowserRouter>
+      </LimiteDeErro>
+    </ThemeProvider>
+  );
+}
 

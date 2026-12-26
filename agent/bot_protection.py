@@ -14,8 +14,17 @@ from fastapi import HTTPException
 
 logger = logging.getLogger(__name__)
 
-TURNSTILE_SECRET_KEY = os.getenv("TURNSTILE_SECRET_KEY", "")
 _TURNSTILE_VERIFY_URL = "https://challenges.cloudflare.com/turnstile/v0/siteverify"
+
+
+def turnstile_site_key() -> str:
+    """
+    Chave pública do CAPTCHA, ou vazio se ele estiver desligado. Só liga com as DUAS chaves:
+    com apenas a secreta, o site não mostraria o desafio e ninguém conseguiria entrar.
+    Lida na hora do uso (e não no import, que acontece antes de o .env ser carregado).
+    """
+    site = os.getenv("TURNSTILE_SITE_KEY") or os.getenv("VITE_TURNSTILE_SITE_KEY") or ""
+    return site if site and os.getenv("TURNSTILE_SECRET_KEY") else ""
 
 
 def check_honeypot(value: str | None) -> None:
@@ -29,26 +38,24 @@ def check_honeypot(value: str | None) -> None:
         raise HTTPException(status_code=400, detail="Não foi possível processar a solicitação.")
 
 
-async def verify_captcha(token: str | None, remote_ip: str = "") -> None:
+def verify_captcha(token: str | None, remote_ip: str = "") -> None:
     """
     Valida um token do Cloudflare Turnstile contra a API da Cloudflare.
-    Se TURNSTILE_SECRET_KEY não estiver configurada, a verificação é
-    ignorada (graceful degradation) — permite operar sem CAPTCHA até a
-    chave ser configurada em produção.
+    Sem as chaves configuradas, a verificação é ignorada (graceful degradation) —
+    permite operar sem CAPTCHA até elas serem definidas em produção.
     """
-    if not TURNSTILE_SECRET_KEY:
+    if not turnstile_site_key():
         return
 
     if not token:
         raise HTTPException(status_code=400, detail="Verificação anti-robô ausente.")
 
     try:
-        async with httpx.AsyncClient(timeout=5.0) as client:
-            resp = await client.post(
-                _TURNSTILE_VERIFY_URL,
-                data={"secret": TURNSTILE_SECRET_KEY, "response": token, "remoteip": remote_ip},
-            )
-            result = resp.json()
+        resp = httpx.post(
+            _TURNSTILE_VERIFY_URL, timeout=5.0,
+            data={"secret": os.getenv("TURNSTILE_SECRET_KEY"), "response": token, "remoteip": remote_ip},
+        )
+        result = resp.json()
     except Exception as exc:
         logger.error("[BotProtection] Falha ao consultar Turnstile: %s", exc)
         # Falha na verificação externa não deve travar o login/registro legítimo

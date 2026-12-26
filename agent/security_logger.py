@@ -1,40 +1,64 @@
+"""
+security_logger.py
+Máscara de dados sensíveis nos logs (Pilar 5 — Ciber).
+
+A máscara é aplicada no texto FINAL do log, já com os argumentos e o traceback. A versão anterior
+filtrava só `record.msg`, então `logging.info("login %s", email)` e qualquer exceção vazavam o dado.
+"""
 import logging
 import re
 
-class DataMaskingFilter(logging.Filter):
+_REGRAS = [
+    # Tokens e assinaturas em URLs (?token=..., ?signature=...)
+    (re.compile(r"(?i)\b(token|signature|id_token|access_token|refresh_token|key)=([^&\s\"']+)"), r"\1=[OCULTO]"),
+    # JWT
+    (re.compile(r"eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]*"), "[JWT OCULTO]"),
+    # Chaves de API: OpenAI (sk-, sk-proj-), Groq, Google, Resend
+    (re.compile(r"\b(?:sk-[A-Za-z0-9_-]{8,}|gsk_[A-Za-z0-9]{8,}|AIza[A-Za-z0-9_-]{20,}|re_[A-Za-z0-9_]{16,})"), "[CHAVE OCULTA]"),
+    # Senha embutida em URL de banco
+    (re.compile(r"(postgres(?:ql)?://[^:/\s]+:)[^@\s]+@"), r"\1[OCULTO]@"),
+    # CPF e CNPJ com pontuação
+    (re.compile(r"\b\d{3}\.\d{3}\.\d{3}-\d{2}\b"), "[CPF OCULTO]"),
+    (re.compile(r"\b\d{2}\.\d{3}\.\d{3}/\d{4}-\d{2}\b"), "[CNPJ OCULTO]"),
+    # E-mail
+    (re.compile(r"[A-Za-z0-9_.+-]+@[A-Za-z0-9-]+\.[A-Za-z0-9.-]+"), "[E-MAIL OCULTO]"),
+]
+
+
+def mascarar(texto: str) -> str:
+    for padrao, troca in _REGRAS:
+        texto = padrao.sub(troca, texto)
+    return texto
+
+
+class MaskingFormatter(logging.Formatter):
+    """Envolve o formatador original e mascara o resultado."""
+
+    def __init__(self, original: logging.Formatter | None):
+        super().__init__()
+        self._original = original or logging.Formatter("%(levelname)s:%(name)s:%(message)s")
+
+    def format(self, record):
+        return mascarar(self._original.format(record))
+
+
+def _redirecionar_agno() -> None:
     """
-    Filtro de Log (Data Security)
-    Intercepta todos os logs emitidos e masca padrões sensíveis como:
-    - E-mails
-    - CPFs
-    - Chaves de API
+    O Agno escreve num canal próprio, colorido, que não passa pela máscara e já imprimiu o erro cru do
+    provedor, com parte da chave de API. Aqui ele passa a usar o log comum.
     """
-    
-    # Expressões regulares para detecção de PII / Segredos
-    EMAIL_RE = re.compile(r'([a-zA-Z0-9_.+-]+@[a-zA-Z0-9-]+\.[a-zA-Z0-9-.]+)')
-    CPF_RE = re.compile(r'(\d{3}\.\d{3}\.\d{3}-\d{2})')
-    API_KEY_RE = re.compile(r'(sk-[a-zA-Z0-9]{32,})')
-    
-    def filter(self, record):
-        if not isinstance(record.msg, str):
-            # Se a mensagem for preguiçosa ou um objeto complexo, converte para string
-            record.msg = str(record.msg)
-            
-        # Máscara E-mails
-        record.msg = self.EMAIL_RE.sub(r'[EMAIL REDACTED]', record.msg)
-        # Máscara CPFs
-        record.msg = self.CPF_RE.sub(r'[CPF REDACTED]', record.msg)
-        # Máscara Chaves API
-        record.msg = self.API_KEY_RE.sub(r'[API KEY REDACTED]', record.msg)
-        
-        return True
+    for nome in ("agno", "agno-team", "agno-workflow"):
+        log = logging.getLogger(nome)
+        log.handlers.clear()
+        log.propagate = True
+        log.setLevel(logging.WARNING)
+
 
 def setup_security_logger():
-    """Adiciona o filtro de sanitização ao root logger."""
-    root_logger = logging.getLogger()
-    masking_filter = DataMaskingFilter()
-    
-    for handler in root_logger.handlers:
-        handler.addFilter(masking_filter)
-        
-    logging.info("[Security] Data Masking Filter ativado no sistema de logs.")
+    """Aplica a máscara ao log raiz e aos logs do Uvicorn (que registram a URL de cada acesso)."""
+    _redirecionar_agno()
+    for nome in ("", "uvicorn", "uvicorn.error", "uvicorn.access"):
+        for handler in logging.getLogger(nome).handlers:
+            if not isinstance(handler.formatter, MaskingFormatter):
+                handler.setFormatter(MaskingFormatter(handler.formatter))
+    logging.info("[Security] Máscara de dados sensíveis ativa nos logs.")

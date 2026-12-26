@@ -1,161 +1,111 @@
-import React, { useEffect, useRef } from 'react';
+import { useEffect, useRef } from 'react';
 
+const ALCANCE = 130;
+const CORES = ['57, 135, 229', '57, 135, 229', '57, 135, 229', '16, 185, 129']; // os nós azuis e verdes do logo
+
+/**
+ * Rede de pontos ligados, como no logo. Para quando sai da tela ou quando a aba fica escondida, e fica
+ * parada para quem pediu menos movimento no sistema.
+ */
 export default function HeroParticles() {
-  const canvasRef = useRef(null);
+  const tela = useRef(null);
 
   useEffect(() => {
-    const canvas = canvasRef.current;
+    const canvas = tela.current;
     const ctx = canvas.getContext('2d');
-    
-    let particles = [];
-    let animationFrameId;
-    let mouse = { x: null, y: null, radius: 150 };
+    const parado = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const mouse = { x: -9999, y: -9999 };
+    let pontos = [];
+    let largura = 0;
+    let altura = 0;
+    let quadro = 0;
+    let visivel = false;
 
-    const resize = () => {
-      canvas.width = canvas.offsetWidth;
-      canvas.height = canvas.offsetHeight;
-      initParticles();
-    };
-
-    window.addEventListener('resize', resize);
-
-    const handleMouseMove = (event) => {
-      const rect = canvas.getBoundingClientRect();
-      mouse.x = event.clientX - rect.left;
-      mouse.y = event.clientY - rect.top;
-    };
-    
-    const handleMouseLeave = () => {
-      mouse.x = null;
-      mouse.y = null;
-    };
-
-    canvas.addEventListener('mousemove', handleMouseMove);
-    canvas.addEventListener('mouseleave', handleMouseLeave);
-
-    class Particle {
-      constructor(x, y, dx, dy, size) {
-        this.x = x;
-        this.y = y;
-        this.dx = dx;
-        this.dy = dy;
-        this.size = size;
-        this.baseX = x;
-        this.baseY = y;
-        this.density = (Math.random() * 30) + 1;
-      }
-
-      draw() {
+    const desenhar = () => {
+      ctx.clearRect(0, 0, largura, altura);
+      for (let i = 0; i < pontos.length; i++) {
+        const p = pontos[i];
+        for (let j = i + 1; j < pontos.length; j++) {
+          const d = Math.hypot(p.x - pontos[j].x, p.y - pontos[j].y);
+          if (d < ALCANCE) {
+            ctx.strokeStyle = `rgba(${p.cor}, ${0.28 * (1 - d / ALCANCE)})`;
+            ctx.beginPath();
+            ctx.moveTo(p.x, p.y);
+            ctx.lineTo(pontos[j].x, pontos[j].y);
+            ctx.stroke();
+          }
+        }
+        ctx.fillStyle = `rgba(${p.cor}, .75)`;
         ctx.beginPath();
-        ctx.arc(this.x, this.y, this.size, 0, Math.PI * 2);
-        ctx.fillStyle = 'rgba(255, 255, 255, 0.5)';
+        ctx.arc(p.x, p.y, p.raio, 0, Math.PI * 2);
         ctx.fill();
       }
+    };
 
-      update() {
-        // Move
-        this.x += this.dx;
-        this.y += this.dy;
-
-        // Bounce off walls
-        if (this.x + this.size > canvas.width || this.x - this.size < 0) this.dx = -this.dx;
-        if (this.y + this.size > canvas.height || this.y - this.size < 0) this.dy = -this.dy;
-
-        // Mouse interaction (repel or attract)
-        if (mouse.x != null && mouse.y != null) {
-          let dx = mouse.x - this.x;
-          let dy = mouse.y - this.y;
-          let distance = Math.sqrt(dx * dx + dy * dy);
-          
-          // Connect to mouse with lines if close enough
-          if (distance < mouse.radius) {
-            ctx.beginPath();
-            ctx.strokeStyle = `rgba(255, 255, 255, ${1 - distance / mouse.radius})`;
-            ctx.lineWidth = 1;
-            ctx.moveTo(this.x, this.y);
-            ctx.lineTo(mouse.x, mouse.y);
-            ctx.stroke();
-            
-            // Push away slightly
-            const forceDirectionX = dx / distance;
-            const forceDirectionY = dy / distance;
-            const maxDistance = mouse.radius;
-            const force = (maxDistance - distance) / maxDistance;
-            const directionX = forceDirectionX * force * this.density * 0.1;
-            const directionY = forceDirectionY * force * this.density * 0.1;
-            
-            this.x -= directionX;
-            this.y -= directionY;
-          }
+    const mover = () => {
+      for (const p of pontos) {
+        p.x += p.vx;
+        p.y += p.vy;
+        if (p.x < 0 || p.x > largura) p.vx *= -1;
+        if (p.y < 0 || p.y > altura) p.vy *= -1;
+        const d = Math.hypot(p.x - mouse.x, p.y - mouse.y);
+        if (d < ALCANCE && d > 0) {
+          p.x += ((p.x - mouse.x) / d) * 0.6;
+          p.y += ((p.y - mouse.y) / d) * 0.6;
         }
-
-        this.draw();
-      }
-    }
-
-    const initParticles = () => {
-      particles = [];
-      const numberOfParticles = (canvas.width * canvas.height) / 10000;
-      for (let i = 0; i < numberOfParticles; i++) {
-        let size = (Math.random() * 2) + 1;
-        let x = (Math.random() * ((innerWidth - size * 2) - (size * 2)) + size * 2);
-        let y = (Math.random() * ((innerHeight - size * 2) - (size * 2)) + size * 2);
-        let dx = (Math.random() - 0.5) * 1;
-        let dy = (Math.random() - 0.5) * 1;
-        particles.push(new Particle(x, y, dx, dy, size));
+        p.x = Math.min(Math.max(p.x, 0), largura);
+        p.y = Math.min(Math.max(p.y, 0), altura);
       }
     };
 
-    const animate = () => {
-      requestAnimationFrame(animate);
-      ctx.clearRect(0, 0, canvas.width, canvas.height);
-
-      for (let i = 0; i < particles.length; i++) {
-        particles[i].update();
-        
-        // Connect particles to each other
-        for (let j = i; j < particles.length; j++) {
-          const dx = particles[i].x - particles[j].x;
-          const dy = particles[i].y - particles[j].y;
-          const distance = Math.sqrt(dx * dx + dy * dy);
-          if (distance < 100) {
-            ctx.beginPath();
-            ctx.strokeStyle = `rgba(255, 255, 255, ${0.2 - distance / 500})`;
-            ctx.lineWidth = 1;
-            ctx.moveTo(particles[i].x, particles[i].y);
-            ctx.lineTo(particles[j].x, particles[j].y);
-            ctx.stroke();
-          }
-        }
-      }
+    const animar = () => {
+      mover();
+      desenhar();
+      quadro = requestAnimationFrame(animar);
     };
 
-    // Give it a tiny timeout to ensure container is fully rendered for dimensions
-    setTimeout(() => {
-      resize();
-      animate();
-    }, 100);
+    const ligarOuDesligar = () => {
+      cancelAnimationFrame(quadro);
+      if (visivel && !document.hidden && !parado) quadro = requestAnimationFrame(animar);
+    };
 
+    const medir = () => {
+      const caixa = canvas.getBoundingClientRect();
+      const escala = Math.min(window.devicePixelRatio || 1, 2);
+      largura = caixa.width;
+      altura = caixa.height;
+      canvas.width = Math.round(largura * escala);
+      canvas.height = Math.round(altura * escala);
+      ctx.setTransform(escala, 0, 0, escala, 0, 0);
+      const quantos = Math.min(80, Math.round((largura * altura) / 14000));
+      pontos = Array.from({ length: quantos }, (_, i) => ({
+        x: Math.random() * largura, y: Math.random() * altura,
+        vx: (Math.random() - 0.5) * 0.5, vy: (Math.random() - 0.5) * 0.5,
+        raio: 1.4 + Math.random() * 1.8, cor: CORES[i % CORES.length],
+      }));
+      desenhar();
+    };
+
+    const aoMoverMouse = (e) => {
+      const caixa = canvas.getBoundingClientRect();
+      mouse.x = e.clientX - caixa.left;
+      mouse.y = e.clientY - caixa.top;
+    };
+
+    const tamanho = new ResizeObserver(medir);
+    const naTela = new IntersectionObserver(([e]) => { visivel = e.isIntersecting; ligarOuDesligar(); });
+    tamanho.observe(canvas);
+    naTela.observe(canvas);
+    window.addEventListener('pointermove', aoMoverMouse, { passive: true });
+    document.addEventListener('visibilitychange', ligarOuDesligar);
     return () => {
-      window.removeEventListener('resize', resize);
-      canvas.removeEventListener('mousemove', handleMouseMove);
-      canvas.removeEventListener('mouseleave', handleMouseLeave);
-      cancelAnimationFrame(animationFrameId);
+      cancelAnimationFrame(quadro);
+      tamanho.disconnect();
+      naTela.disconnect();
+      window.removeEventListener('pointermove', aoMoverMouse);
+      document.removeEventListener('visibilitychange', ligarOuDesligar);
     };
   }, []);
 
-  return (
-    <canvas 
-      ref={canvasRef} 
-      style={{
-        position: 'absolute',
-        top: 0,
-        left: 0,
-        width: '100%',
-        height: '100%',
-        pointerEvents: 'auto',
-        zIndex: 0
-      }} 
-    />
-  );
+  return <canvas ref={tela} className="lp-rede" aria-hidden="true" />;
 }

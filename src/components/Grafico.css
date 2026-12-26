@@ -1,0 +1,19 @@
+/* Molduras de gráfico. Prefixo: gr- */
+.gr-figura { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.gr-legenda { list-style: none; display: flex; flex-wrap: wrap; gap: 6px 18px; font-size: .84rem; color: var(--text-secondary); }
+.gr-legenda li { display: flex; align-items: center; gap: 7px; }
+.gr-legenda strong { color: var(--text-primary); }
+.gr-amostra { flex-shrink: 0; }
+.gr-area { width: 100%; }
+.gr-area-baixo { height: 170px; }
+.gr-area-normal { height: 290px; }
+.gr-area-alto { height: 400px; }
+.gr-area .recharts-surface:focus-visible { outline-offset: -2px; }
+.gr-tabela summary { cursor: pointer; font-size: .84rem; color: var(--text-secondary); padding: 6px 0; }
+.gr-tabela summary:hover { color: var(--text-primary); }
+.gr-tabela .ui-tabela-caixa { max-height: 340px; overflow: auto; margin-top: 6px; }
+.gr-dica { background: var(--bg-secondary); border: 1px solid var(--border-light); border-radius: 10px; padding: 10px 12px; box-shadow: var(--sombra); font-size: .82rem; min-width: 150px; }
+.gr-dica > strong { display: block; margin-bottom: 6px; }
+.gr-dica > div { display: flex; align-items: center; gap: 7px; color: var(--text-secondary); padding: 2px 0; }
+.gr-dica b { margin-left: auto; padding-left: 14px; color: var(--text-primary); font-variant-numeric: tabular-nums; }
+@media (max-width: 900px) { .gr-area-alto { height: 320px; } .gr-area-normal { height: 250px; } }

@@ -1,0 +1,47 @@
+/* Relatórios escritos pela IA. Prefixo: rel- */
+.rel-resumo { font-size: 1.05rem; line-height: 1.65; }
+.rel-argumentos { list-style: none; display: flex; flex-direction: column; gap: 20px; }
+.rel-argumentos > li + li { padding-top: 20px; border-top: 1px solid var(--border-color); }
+.rel-argumentos h3 { font-size: 1rem; margin-bottom: 4px; }
+.rel-argumentos p { font-size: .94rem; line-height: 1.6; color: var(--text-secondary); }
+.rel-argumentos summary { cursor: pointer; margin-top: 8px; font-size: .82rem; color: var(--text-muted); }
+.rel-argumentos summary:hover { color: var(--text-primary); }
+.rel-argumentos details ul { margin-top: 6px; padding-left: 18px; font-size: .86rem; color: var(--text-secondary); }
+
+/* Dois lados com o mesmo peso visual: a cor vem com ícone e título. */
+.rel-lado { border-top: 3px solid var(--border-light); }
+.rel-lado-favor { border-top-color: var(--signal-profit); }
+.rel-lado-contra { border-top-color: var(--signal-loss); }
+.rel-lado > h2 { display: flex; align-items: center; gap: 9px; font-size: 1.1rem; margin-bottom: 18px; }
+.rel-lado-favor > h2 svg { color: var(--signal-profit); }
+.rel-lado-contra > h2 svg { color: var(--signal-loss); }
+
+.rel-frases { list-style: none; display: flex; flex-direction: column; gap: 12px; }
+.rel-frases li { display: flex; gap: 10px; font-size: .94rem; line-height: 1.55; }
+.rel-frases svg { flex-shrink: 0; margin-top: 3px; color: var(--ai-accent); }
+
+.rel-espera { display: flex; flex-direction: column; align-items: center; gap: 10px; text-align: center; padding: 48px 20px; }
+.rel-espera > span { width: 60px; height: 60px; border-radius: 50%; display: flex; align-items: center; justify-content: center; background: var(--ai-glow); color: var(--ai-accent); animation: pulse-glow 1.6s infinite; }
+.rel-espera strong { font-size: 1.1rem; }
+.rel-espera p { max-width: 440px; font-size: .9rem; color: var(--text-secondary); }
+
+.rel-rodape { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; font-size: .84rem; color: var(--text-secondary); }
+.rel-rodape > span { display: inline-flex; align-items: center; gap: 6px; }
+.rel-rodape p { flex-basis: 100%; }
+
+.rel-anteriores { list-style: none; display: grid; gap: 10px; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); }
+.rel-anteriores button { width: 100%; padding: 10px 14px; text-align: left; border: 1px solid var(--border-color); border-radius: 10px; background: none; }
+.rel-anteriores button:hover:not(:disabled) { border-color: var(--ai-accent); }
+.rel-anteriores button:disabled { border-color: var(--ai-accent); cursor: default; }
+.rel-anteriores small { display: block; font-size: .78rem; color: var(--text-muted); }
+
+.rel-noticias { list-style: none; }
+.rel-noticias li { display: grid; grid-template-columns: 96px minmax(0, 1fr); gap: 14px; padding: 12px 0; border-bottom: 1px solid var(--border-color); font-size: .92rem; }
+.rel-noticias li:last-child { border-bottom: none; }
+.rel-noticias a { display: inline-block; padding-block: 3px; color: var(--text-primary); text-decoration-color: var(--border-light); text-underline-offset: 3px; }
+.rel-noticias small { display: block; color: var(--text-muted); }
+.rel-efeito { display: inline-flex; align-items: center; gap: 6px; font-size: .84rem; font-weight: 700; height: 22px; }
+@media (max-width: 900px) { .rel-noticias li { grid-template-columns: 1fr; gap: 2px; } }
+.raiox-numeros { margin-top: 18px; }
+.raiox-numeros .ui-indicador { background: var(--bg-primary); }
+.raiox-numeros .ui-indicador-valor { font-size: 1.2rem; }

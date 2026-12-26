@@ -1,305 +1,167 @@
-import React, { useState, useEffect, useCallback } from 'react';
-import { 
-  Lock, Mail, User, ShieldCheck, ArrowRight,
-  TrendingUp, BarChart2, Shield
-} from 'lucide-react';
-import { saveAuthTokens } from '../hooks/useAuthRefresh';
+import { useEffect, useRef, useState } from 'react';
+import { Link, useSearchParams } from 'react-router-dom';
+import AntiRobo from '../components/AntiRobo';
+import CampoSenha from '../components/CampoSenha';
+import MolduraDeConta from '../components/MolduraDeConta';
+import { Aviso, Botao, Campo } from '../components/ui';
+import { useConta } from '../context/ContaContext';
+import { useScript } from '../hooks/useScript';
+import { useTheme } from '../context/ThemeContext';
+import { api } from '../lib/api';
 
-export function Auth({ onLoginSuccess }) {
-  const [isLogin, setIsLogin] = useState(true);
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState(null);
-  const [logoError, setLogoError] = useState(false);
-  const [formData, setFormData] = useState({
-    name: '',
-    email: '',
-    password: '',
-    hp: '', // honeypot — campo invisível; só um bot preenche
-  });
+const TEXTOS = {
+  entrar: ['Entrar', 'Que bom ter você de volta.', 'Entrar'],
+  criar: ['Criar conta grátis', 'Leva menos de um minuto e não pede cartão.', 'Criar conta'],
+  esqueci: ['Esqueci minha senha', 'Informe seu e-mail e enviaremos um link para criar uma senha nova.', 'Enviar link'],
+};
 
-  const handleChange = (e) => {
-    setFormData({ ...formData, [e.target.name]: e.target.value });
-    setError(null);
-  };
+const VAZIO = { name: '', email: '', password: '', hp: '', accept_terms: false };
 
-  const handleSubmit = async (e) => {
-    e.preventDefault();
-    setLoading(true);
-    setError(null);
+function BotaoDoGoogle({ clientId, criando, aoReceber }) {
+  const caixa = useRef(null);
+  const receber = useRef(aoReceber);
+  useEffect(() => { receber.current = aoReceber; });
+  const { theme } = useTheme();
+  const pronto = useScript('https://accounts.google.com/gsi/client');
 
-    const endpoint = isLogin ? '/api/auth/login' : '/api/auth/register';
-    
-    try {
-      const res = await fetch(`${endpoint}`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        credentials: 'include', // recebe o cookie httpOnly do refresh token
-        body: JSON.stringify(formData)
-      });
-
-      const text = await res.text();
-      let data = {};
-      try {
-        data = text ? JSON.parse(text) : {};
-      } catch {}
-
-      if (!res.ok) {
-        throw new Error(data.detail || data.message || 'Erro de autenticação');
-      }
-
-      if (isLogin) {
-        // Salva o access token; o refresh token já chegou via cookie httpOnly
-        saveAuthTokens({
-          access_token: data.access_token,
-          client_id: data.client_id,
-        });
-        onLoginSuccess();
-      } else {
-        setIsLogin(true);
-        setError('Conta criada com sucesso! Faça login.');
-      }
-    } catch (err) {
-      setError(err.message);
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  // Google SSO callback (Pilar 2 — Ciber)
-  const handleGoogleCallback = useCallback(async (response) => {
-    setLoading(true);
-    setError(null);
-    try {
-      const res = await fetch('/api/auth/google', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        credentials: 'include', // recebe o cookie httpOnly do refresh token
-        body: JSON.stringify({ id_token: response.credential }),
-      });
-      const text = await res.text();
-      let data = {};
-      try {
-        data = text ? JSON.parse(text) : {};
-      } catch {}
-      if (!res.ok) throw new Error(data.detail || 'Erro no login Google');
-
-      saveAuthTokens({
-        access_token: data.access_token,
-        client_id: data.client_id,
-      });
-      onLoginSuccess();
-    } catch (err) {
-      setError(err.message);
-    } finally {
-      setLoading(false);
-    }
-  }, [onLoginSuccess]);
-
-  // Inicializa Google Identity Services
   useEffect(() => {
-    if (window.google?.accounts?.id) {
-      const clientId = import.meta.env.VITE_GOOGLE_CLIENT_ID;
-      if (clientId) {
-        window.google.accounts.id.initialize({
-          client_id: clientId,
-          callback: handleGoogleCallback,
-        });
-        const btnContainer = document.getElementById('google-signin-btn');
-        if (btnContainer) {
-          window.google.accounts.id.renderButton(btnContainer, {
-            theme: 'filled_black',
-            size: 'large',
-            width: '100%',
-            text: isLogin ? 'signin_with' : 'signup_with',
-            shape: 'rectangular',
-          });
-        }
-      }
+    const google = window.google?.accounts?.id;
+    if (!pronto || !google || !caixa.current) return;
+    google.initialize({ client_id: clientId, callback: (r) => receber.current(r.credential) });
+    caixa.current.replaceChildren();
+    google.renderButton(caixa.current, {
+      theme: theme === 'dark' ? 'filled_black' : 'outline', size: 'large', width: 320, locale: 'pt-BR',
+      text: criando ? 'signup_with' : 'signin_with',
+    });
+  }, [pronto, clientId, criando, theme]);
+
+  return <div ref={caixa} className="auth-google" />;
+}
+
+export default function Auth() {
+  const { entrar, motivoDaSaida } = useConta();
+  const [params, setParams] = useSearchParams();
+  const modo = params.get('modo') in TEXTOS ? params.get('modo') : 'entrar';
+  const [dados, setDados] = useState(VAZIO);
+  const [isLoading, setIsLoading] = useState(false);
+  const [error, setError] = useState(null);
+  const [recado, setRecado] = useState('');
+  const [config, setConfig] = useState({});
+  const [robo, setRobo] = useState('');
+  const [tentativa, setTentativa] = useState(0);
+  const [titulo, resumo, acao] = TEXTOS[modo];
+
+  useEffect(() => {
+    api('/api/config/publica', { publico: true }).then(setConfig, () => {}); // sem ela, só não há Google nem captcha
+  }, []);
+
+  const mudarModo = (novo) => {
+    setError(null);
+    setRecado('');
+    setParams(novo === 'entrar' ? {} : { modo: novo }, { replace: true, state: window.history.state?.usr });
+  };
+
+  const mudar = (e) => {
+    const { name, type, checked, value } = e.target;
+    setDados((d) => ({ ...d, [name]: type === 'checkbox' ? checked : value }));
+    setError(null);
+  };
+
+  const enviar = async (e) => {
+    e.preventDefault();
+    if (config.turnstile_site_key && !robo) {
+      setError('Aguarde a verificação de segurança terminar.');
+      return;
     }
-  }, [isLogin, handleGoogleCallback]);
+    setIsLoading(true);
+    setError(null);
+    setRecado('');
+    const corpo = { email: dados.email, hp: dados.hp, captcha_token: robo || null };
+    const post = (rota, extra) => api(rota, { metodo: 'POST', publico: true, corpo: { ...corpo, ...extra } });
+    try {
+      if (modo === 'esqueci') {
+        const { message } = await post('/api/auth/esqueci-senha');
+        setRecado(message);
+      } else if (modo === 'criar') {
+        await post('/api/auth/register', { name: dados.name, password: dados.password, accept_terms: dados.accept_terms });
+        if (config.turnstile_site_key) { // cada verificação vale uma vez: a entrada pede outra
+          mudarModo('entrar');
+          setRecado('Conta criada. Agora é só entrar.');
+        } else {
+          entrar(await post('/api/auth/login', { password: dados.password }));
+        }
+      } else {
+        entrar(await post('/api/auth/login', { password: dados.password }));
+      }
+    } catch (erro) {
+      setError(erro.message);
+    } finally {
+      setIsLoading(false);
+      setTentativa((t) => t + 1);
+    }
+  };
+
+  const entrarComGoogle = async (id_token) => {
+    setIsLoading(true);
+    setError(null);
+    try {
+      entrar(await api('/api/auth/google', { metodo: 'POST', publico: true, corpo: { id_token } }));
+    } catch (erro) {
+      setError(erro.message);
+      setIsLoading(false);
+    }
+  };
 
   return (
-    <div className="min-h-screen bg-[#0A0A0A] flex flex-col md:flex-row text-zinc-100 font-sans selection:bg-[#121A2F]/80">
-      
-      {/* Lado Esquerdo - Branding */}
-      <div className="md:w-1/2 p-8 md:p-16 flex flex-col justify-between border-b md:border-b-0 md:border-r border-zinc-800/50 bg-[#0F0F0F] relative overflow-hidden">
-        {/* Efeito Glow */}
-        <div className="absolute top-0 left-0 w-full h-full overflow-hidden pointer-events-none">
-            <div className="absolute top-[-20%] left-[-10%] w-[50%] h-[50%] rounded-full bg-[#121A2F]/60 blur-[120px]"></div>
-            <div className="absolute bottom-[-20%] right-[-10%] w-[50%] h-[50%] rounded-full bg-blue-900/15 blur-[120px]"></div>
-        </div>
+    <MolduraDeConta titulo={titulo} resumo={resumo}>
+      <form className="auth-form" onSubmit={enviar}>
+        {motivoDaSaida === 'expirou' && !error && !recado && <Aviso tipo="info">Sua sessão expirou. Entre de novo para continuar.</Aviso>}
+        {recado && <Aviso tipo="sucesso">{recado}</Aviso>}
+        {error && <Aviso tipo="erro">{error}</Aviso>}
 
-        <div className="relative z-10">
-          <div className="flex items-center gap-3 mb-12">
-            {!logoError ? (
-              <div className="w-10 h-10 rounded-xl overflow-hidden bg-[#121A2F] border border-blue-500/30 flex items-center justify-center shadow-lg shadow-[#121A2F]/50">
-                <img 
-                  src="/logo_hexagon.png" 
-                  className="w-full h-full object-cover" 
-                  alt="InvestorIA Logo"
-                  onError={() => setLogoError(true)}
-                />
-              </div>
-            ) : (
-              <div className="w-10 h-10 rounded-xl bg-[#121A2F] border border-blue-500/30 flex items-center justify-center shadow-lg shadow-[#121A2F]/50">
-                <TrendingUp className="w-5 h-5 text-blue-400" />
-              </div>
-            )}
-            <span className="text-2xl font-bold tracking-tight text-white">Investor<span className="text-blue-400">IA</span></span>
-          </div>
-          
-          <h1 className="text-4xl md:text-5xl font-extrabold text-white leading-tight mb-6 tracking-tight">
-            Seu copiloto <br/> financeiro com <br/> <span className="text-transparent bg-clip-text bg-gradient-to-r from-blue-400 via-indigo-300 to-white">Inteligência Artificial</span>
-          </h1>
-          
-          <p className="text-zinc-400 text-lg mb-12 max-w-md">
-            Acesse análises fundamentalistas, monitoramento em tempo real e chat contextual para transformar sua carteira de investimentos.
+        <input className="auth-hp" type="text" name="hp" value={dados.hp} onChange={mudar} tabIndex={-1} autoComplete="off" aria-hidden="true" />
+        {modo === 'criar' && (
+          <Campo rotulo="Nome" name="name" value={dados.name} onChange={mudar} required minLength={2} maxLength={80} autoComplete="name" />
+        )}
+        <Campo rotulo="E-mail" type="email" name="email" value={dados.email} onChange={mudar} required maxLength={254} autoComplete="email" inputMode="email" />
+        {modo !== 'esqueci' && (
+          <CampoSenha
+            name="password" value={dados.password} onChange={mudar} required
+            autoComplete={modo === 'criar' ? 'new-password' : 'current-password'} minLength={modo === 'criar' ? 8 : undefined}
+            dica={modo === 'criar' ? 'Pelo menos 8 caracteres, com letra e número.' : undefined}
+          />
+        )}
+        {modo === 'entrar' && config.email_ativo && (
+          <button type="button" className="auth-link auth-esqueci" onClick={() => mudarModo('esqueci')}>Esqueci minha senha</button>
+        )}
+        {modo === 'criar' && (
+          <label className="ui-marcar">
+            <input type="checkbox" name="accept_terms" checked={dados.accept_terms} onChange={mudar} required />
+            <span>
+              Li e aceito os <Link to="/termos" target="_blank">Termos de Uso</Link> e a <Link to="/privacidade" target="_blank">Política de Privacidade</Link>.
+            </span>
+          </label>
+        )}
+        <AntiRobo siteKey={config.turnstile_site_key} tentativa={tentativa} aoMudar={setRobo} />
+        <Botao type="submit" carregando={isLoading}>{acao}</Botao>
+      </form>
+
+      {config.google_client_id && modo !== 'esqueci' && (
+        <>
+          <div className="auth-ou">ou</div>
+          <BotaoDoGoogle clientId={config.google_client_id} criando={modo === 'criar'} aoReceber={entrarComGoogle} />
+          <p className="auth-nota">
+            Ao continuar com o Google, você aceita os <Link to="/termos" target="_blank">Termos de Uso</Link> e a <Link to="/privacidade" target="_blank">Política de Privacidade</Link>.
           </p>
+        </>
+      )}
 
-          <div className="space-y-6">
-            <div className="flex items-center gap-4 text-zinc-300">
-              <div className="w-10 h-10 rounded-lg bg-zinc-800/50 flex items-center justify-center border border-zinc-700/50">
-                <BarChart2 className="w-5 h-5 text-blue-400" />
-              </div>
-              <div>
-                <h3 className="font-semibold text-zinc-100">Análises Precisas</h3>
-                <p className="text-sm text-zinc-500">Dados da B3 em tempo real.</p>
-              </div>
-            </div>
-            <div className="flex items-center gap-4 text-zinc-300">
-              <div className="w-10 h-10 rounded-lg bg-zinc-800/50 flex items-center justify-center border border-zinc-700/50">
-                <Shield className="w-5 h-5 text-blue-400" />
-              </div>
-              <div>
-                <h3 className="font-semibold text-zinc-100">Segurança Enterprise</h3>
-                <p className="text-sm text-zinc-500">Criptografia JWT e Data Masking.</p>
-              </div>
-            </div>
-          </div>
-        </div>
-      </div>
-
-      {/* Lado Direito - Form */}
-      <div className="md:w-1/2 flex items-center justify-center p-8 relative">
-        <div className="w-full max-w-md">
-          <div className="mb-8">
-            <h2 className="text-3xl font-bold text-white mb-2">
-              {isLogin ? 'Bem-vindo de volta' : 'Crie sua conta'}
-            </h2>
-            <p className="text-zinc-400">
-              {isLogin ? 'Insira suas credenciais para acessar a plataforma.' : 'Comece a investir com apoio da inteligência artificial.'}
-            </p>
-          </div>
-
-          <form onSubmit={handleSubmit} className="space-y-5">
-            {/* Honeypot anti-bot — invisível para humanos, tentador para bots que preenchem tudo */}
-            <input
-              type="text"
-              name="hp"
-              value={formData.hp}
-              onChange={handleChange}
-              tabIndex={-1}
-              autoComplete="off"
-              aria-hidden="true"
-              style={{ position: 'absolute', left: '-9999px', width: '1px', height: '1px', opacity: 0 }}
-            />
-            {!isLogin && (
-              <div className="space-y-2">
-                <label className="text-sm font-medium text-zinc-300">Nome Completo</label>
-                <div className="relative">
-                  <User className="absolute left-3 top-1/2 -translate-y-1/2 w-5 h-5 text-zinc-500" />
-                  <input 
-                    type="text" 
-                    name="name"
-                    required
-                    value={formData.name}
-                    onChange={handleChange}
-                    className="w-full bg-[#121212] border border-zinc-800 rounded-xl py-3 pl-10 pr-4 text-white focus:outline-none focus:border-[#121A2F] focus:ring-1 focus:ring-[#121A2F] transition-colors"
-                    placeholder="João Silva"
-                  />
-                </div>
-              </div>
-            )}
-
-            <div className="space-y-2">
-              <label className="text-sm font-medium text-zinc-300">E-mail</label>
-              <div className="relative">
-                <Mail className="absolute left-3 top-1/2 -translate-y-1/2 w-5 h-5 text-zinc-500" />
-                <input 
-                  type="email" 
-                  name="email"
-                  required
-                  value={formData.email}
-                  onChange={handleChange}
-                  className="w-full bg-[#121212] border border-zinc-800 rounded-xl py-3 pl-10 pr-4 text-white focus:outline-none focus:border-[#121A2F] focus:ring-1 focus:ring-[#121A2F] transition-colors"
-                  placeholder="seu@email.com"
-                />
-              </div>
-            </div>
-
-            <div className="space-y-2">
-              <label className="text-sm font-medium text-zinc-300">Senha</label>
-              <div className="relative">
-                <Lock className="absolute left-3 top-1/2 -translate-y-1/2 w-5 h-5 text-zinc-500" />
-                <input 
-                  type="password" 
-                  name="password"
-                  required
-                  value={formData.password}
-                  onChange={handleChange}
-                  className="w-full bg-[#121212] border border-zinc-800 rounded-xl py-3 pl-10 pr-4 text-white focus:outline-none focus:border-[#121A2F] focus:ring-1 focus:ring-[#121A2F] transition-colors"
-                  placeholder="••••••••"
-                />
-              </div>
-            </div>
-
-            {error && (
-              <div className={`p-3 rounded-lg text-sm flex items-start gap-2 ${error.includes('sucesso') ? 'bg-green-500/10 text-green-400 border border-green-500/20' : 'bg-red-500/10 text-red-400 border border-red-500/20'}`}>
-                <ShieldCheck className="w-5 h-5 shrink-0" />
-                <span>{error}</span>
-              </div>
-            )}
-
-            <button 
-              type="submit" 
-              disabled={loading}
-              className="w-full py-3 px-4 bg-[#121A2F] hover:bg-[#1c294a] border border-blue-500/30 text-white font-semibold rounded-xl flex items-center justify-center gap-2 transition-all shadow-lg shadow-[#121A2F]/40 disabled:opacity-50"
-            >
-              {loading ? (
-                <div className="w-5 h-5 border-2 border-white/30 border-t-white rounded-full animate-spin" />
-              ) : (
-                <>
-                  {isLogin ? 'Entrar na plataforma' : 'Criar minha conta'}
-                  <ArrowRight className="w-5 h-5" />
-                </>
-              )}
-            </button>
-
-            {/* Divider */}
-            <div className="flex items-center gap-3 my-2">
-              <div className="flex-1 h-px bg-zinc-800"></div>
-              <span className="text-xs text-zinc-500 uppercase tracking-wider">ou</span>
-              <div className="flex-1 h-px bg-zinc-800"></div>
-            </div>
-
-            {/* Google SSO Button (Pilar 2 — Ciber) */}
-            <div id="google-signin-btn" className="flex justify-center w-full"></div>
-          </form>
-
-          <div className="mt-8 text-center">
-            <p className="text-zinc-500 text-sm">
-              {isLogin ? "Ainda não tem conta?" : "Já possui uma conta?"}{' '}
-              <button 
-                onClick={() => { setIsLogin(!isLogin); setError(null); }}
-                className="text-blue-400 font-medium hover:text-blue-300 hover:underline transition-colors"
-              >
-                {isLogin ? 'Criar agora' : 'Fazer login'}
-              </button>
-            </p>
-          </div>
-        </div>
-      </div>
-
-    </div>
+      <p className="auth-troca">
+        {modo === 'entrar' ? 'Ainda não tem conta? ' : modo === 'criar' ? 'Já tem conta? ' : 'Lembrou a senha? '}
+        <button type="button" className="auth-link" onClick={() => mudarModo(modo === 'entrar' ? 'criar' : 'entrar')}>
+          {modo === 'entrar' ? 'Criar conta grátis' : 'Entrar'}
+        </button>
+      </p>
+    </MolduraDeConta>
   );
 }

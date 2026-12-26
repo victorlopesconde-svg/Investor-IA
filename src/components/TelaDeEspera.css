@@ -1,0 +1,5 @@
+/* Só aparece se a espera passar de 0,2 s: em conexão rápida, a tela não pisca. */
+.te-tela { flex: 1; min-height: 60vh; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 20px; color: var(--text-secondary); animation: te-surgir .2s .2s both; }
+.te-orbita { position: relative; width: 72px; height: 72px; border-radius: 50%; display: flex; align-items: center; justify-content: center; background: var(--bg-secondary); color: var(--ai-accent); }
+.te-orbita::before { content: ''; position: absolute; inset: -8px; border-radius: 50%; border: 2px solid var(--border-color); border-top-color: var(--ai-accent); animation: girar 1s linear infinite; }
+@keyframes te-surgir { from { opacity: 0; } to { opacity: 1; } }

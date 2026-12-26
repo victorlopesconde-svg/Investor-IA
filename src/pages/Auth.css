@@ -1,0 +1,38 @@
+/* Entrar, criar conta e definir senha. Prefixo: auth- */
+.auth-tela { min-height: 100vh; min-height: 100dvh; display: grid; grid-template-columns: 1fr 1fr; background: var(--bg-primary); }
+
+.auth-marca { display: flex; flex-direction: column; justify-content: space-between; gap: 40px; padding: 48px 56px; background: var(--bg-secondary); border-right: 1px solid var(--border-color); }
+.auth-marca p { color: var(--text-secondary); max-width: 44ch; margin-bottom: 32px; }
+.auth-marca .auth-lema { font-family: var(--font-heading); font-weight: 600; font-size: clamp(1.8rem, 3.2vw, 2.7rem); line-height: 1.15; letter-spacing: -.5px; color: var(--text-primary); max-width: 14ch; margin-bottom: 18px; }
+.auth-marca ul { list-style: none; display: flex; flex-direction: column; gap: 18px; }
+.auth-marca li { display: flex; gap: 14px; align-items: center; font-size: .9rem; color: var(--text-secondary); }
+.auth-marca li > span { width: 40px; height: 40px; border-radius: 10px; background: var(--bg-tertiary); color: var(--ai-accent); display: flex; align-items: center; justify-content: center; flex-shrink: 0; }
+.auth-marca li strong { display: block; color: var(--text-primary); }
+.auth-marca small { color: var(--text-muted); line-height: 1.6; max-width: 60ch; }
+
+.auth-lado { display: flex; align-items: center; justify-content: center; padding: 40px 24px; }
+.auth-caixa { width: 100%; max-width: 420px; }
+.auth-caixa h1 { font-size: 1.7rem; margin-bottom: 6px; }
+.auth-resumo { color: var(--text-secondary); margin-bottom: 24px; }
+.auth-form { display: flex; flex-direction: column; gap: 16px; }
+.auth-form .ui-botao { width: 100%; }
+.auth-link { background: none; border: none; padding: 4px 0; color: var(--ai-accent); font-weight: 600; font-size: .9rem; text-decoration: none; }
+.auth-link:hover { text-decoration: underline; }
+.auth-esqueci { align-self: flex-end; margin-top: -6px; }
+.auth-ou { display: flex; align-items: center; gap: 12px; color: var(--text-muted); font-size: .82rem; margin: 22px 0 16px; }
+.auth-ou::before, .auth-ou::after { content: ''; flex: 1; height: 1px; background: var(--border-color); }
+.auth-google { display: flex; justify-content: center; min-height: 44px; color-scheme: light; }
+.auth-nota { font-size: .8rem; color: var(--text-muted); text-align: center; margin-top: 10px; }
+.auth-nota a { color: var(--text-secondary); }
+.auth-troca { margin-top: 26px; text-align: center; font-size: .92rem; color: var(--text-secondary); }
+.auth-robo { min-height: 65px; }
+
+/* Campo-armadilha: invisível para pessoas, tentador para robôs que preenchem tudo. */
+.auth-hp { position: absolute; left: -9999px; width: 1px; height: 1px; opacity: 0; }
+
+@media (max-width: 900px) {
+  .auth-tela { grid-template-columns: 1fr; grid-template-rows: auto 1fr; }
+  .auth-marca { padding: 18px 20px; border-right: none; border-bottom: 1px solid var(--border-color); }
+  .auth-marca > div, .auth-marca small { display: none; }
+  .auth-lado { align-items: flex-start; padding: 32px 20px 48px; }
+}

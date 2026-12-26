@@ -1,0 +1,7 @@
+/* Página depois do pagamento. Prefixo: obr- */
+.obr-tela { min-height: 100vh; min-height: 100dvh; display: flex; flex-direction: column; align-items: center; gap: 48px; padding: 32px 20px; }
+.obr-caixa { width: 100%; max-width: 560px; margin: auto 0; display: flex; flex-direction: column; align-items: center; text-align: center; gap: 18px; background: var(--bg-secondary); border: 1px solid var(--border-color); border-radius: 18px; padding: 40px 28px; }
+.obr-caixa > svg { color: var(--ai-accent); }
+.obr-caixa > p { color: var(--text-secondary); }
+.obr-caixa .ui-aviso { text-align: left; }
+.obr-opcoes { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 10px; width: 100%; }

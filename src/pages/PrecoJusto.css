@@ -1,0 +1,14 @@
+/* Preço Justo. Prefixo: pj- */
+.pj-topo { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 12px; }
+.pj-topo h2 { font-size: 1.5rem; line-height: 1.2; }
+.pj-topo p { color: var(--text-secondary); font-size: .92rem; }
+.pj-preco { display: flex; align-items: baseline; gap: 12px; font-weight: 600; }
+.pj-preco strong { font-size: 1.5rem; }
+.pj-avisos { padding-left: 18px; }
+.pj-base { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin-top: 16px; font-size: .86rem; color: var(--text-secondary); }
+.pj-metodo { display: flex; flex-direction: column; }
+.pj-metodo > p { color: var(--text-secondary); font-size: .92rem; margin-bottom: 10px; }
+.pj-metodo > p strong { color: var(--text-primary); }
+.pj-metodo .pj-valor { font-family: var(--font-heading); font-size: 1.9rem; font-weight: 700; line-height: 1.2; color: var(--text-primary); }
+.pj-metodo .pj-conta { font-variant-numeric: tabular-nums; background: var(--bg-primary); border-radius: 8px; padding: 8px 12px; }
+.pj-metodo .ui-nota { margin: auto 0 0; }

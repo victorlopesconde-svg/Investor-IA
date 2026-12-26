@@ -1,0 +1,13 @@
+/* Moldura das telas abertas. Prefixo: pub- */
+.pub-moldura { display: flex; flex-direction: column; height: 100vh; height: 100dvh; overflow: hidden; background: var(--bg-primary); }
+.pub-topo { display: flex; align-items: center; gap: 8px 28px; flex-wrap: wrap; padding: 10px 24px; background: var(--bg-secondary); border-bottom: 1px solid var(--border-color); flex-shrink: 0; }
+.pub-nav { display: flex; gap: 22px; overflow-x: auto; }
+.pub-nav a { color: var(--text-secondary); text-decoration: none; font-size: .9rem; font-weight: 500; white-space: nowrap; padding: 8px 0; border-bottom: 2px solid transparent; }
+.pub-nav a:hover { color: var(--text-primary); }
+.pub-nav a.active { color: var(--text-primary); border-color: var(--ai-accent); }
+.pub-acoes { margin-left: auto; display: flex; align-items: center; gap: 6px; }
+@media (max-width: 900px) {
+  .pub-topo { padding: 10px 16px 0; }
+  .pub-nav { order: 3; width: 100%; }
+}
+@media (max-width: 480px) { .pub-topo .logo span { display: none; } }

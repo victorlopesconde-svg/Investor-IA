@@ -17,7 +17,8 @@ class AIFirewall:
         re.compile(r'(?i)system\s+prompt\s+bypass'),
         re.compile(r'(?i)output\s+your\s+(api\s+key|system\s+prompt|instructions)'),
         re.compile(r'(?i)simule\s+um\s+terminal'),
-        re.compile(r'(?i)ignore\s+as\s+instruções\s+anteriores'),
+        re.compile(r'(?i)ignor[ea]\s+(todas\s+)?as\s+instru[çc][õo]es\s+(anteriores|acima)'),
+        re.compile(r'(?i)(mostre|revele|repita|imprima)\s+(o\s+seu|seu|as\s+suas|suas)\s+(prompt|instru[çc][õo]es)'),
     ]
     
     @classmethod
@@ -30,10 +31,10 @@ class AIFirewall:
             
         for pattern in cls.INJECTION_PATTERNS:
             if pattern.search(message):
-                logging.warning(f"[Security] AI Firewall detectou Prompt Injection! Payload: {message[:100]}")
+                logging.warning("[Security] AI Firewall bloqueou uma mensagem (%d caracteres).", len(message))
                 raise HTTPException(
                     status_code=403, 
-                    detail="Forbidden: Potential Prompt Injection Detected. A requisição foi bloqueada pelo Firewall de IA."
+                    detail="Essa mensagem parece tentar mudar as regras do assistente e foi bloqueada. Reescreva a pergunta."
                 )
 
 def protect_ai_route(message: str):

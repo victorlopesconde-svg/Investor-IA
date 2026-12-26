@@ -1,0 +1,17 @@
+/* Janelas por cima da tela. Prefixo: jan- */
+.jan-caixa { margin: auto; width: min(560px, calc(100vw - 24px)); max-height: calc(100dvh - 24px); padding: 0; border: 1px solid var(--border-color); border-radius: 18px; background: var(--bg-secondary); color: var(--text-primary); box-shadow: var(--sombra); overflow: hidden; }
+.jan-caixa[open] { display: flex; }
+.jan-caixa::backdrop { background: rgba(2, 6, 16, .6); }
+.jan-dentro { position: relative; flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.jan-topo { padding: 20px 64px 16px 24px; border-bottom: 1px solid var(--border-color); flex-shrink: 0; }
+.jan-topo h2 { font-size: 1.15rem; }
+.jan-corpo { padding: 20px 24px 24px; overflow-y: auto; display: flex; flex-direction: column; gap: 18px; min-height: 0; }
+.jan-fechar { position: absolute; top: 14px; right: 16px; width: 38px; height: 38px; display: flex; align-items: center; justify-content: center; border: none; border-radius: 10px; background: var(--bg-tertiary); color: var(--text-secondary); }
+.jan-fechar:hover { color: var(--text-primary); }
+
+.jan-lateral { margin: 0 0 0 auto; width: min(480px, 100vw); height: 100dvh; max-height: 100dvh; border-radius: 0; border-width: 0 0 0 1px; }
+
+@media (max-width: 900px) {
+  .jan-topo { padding: 16px 60px 14px 16px; }
+  .jan-corpo { padding: 16px; }
+}

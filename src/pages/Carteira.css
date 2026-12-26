@@ -1,0 +1,52 @@
+/* Minha Carteira. Prefixo: cart- */
+.cart-form { display: flex; flex-direction: column; gap: 16px; }
+.cart-form-acoes { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
+
+/* A primeira coluna fica parada quando a tabela rola para o lado. */
+.cart-tabela th:first-child, .cart-tabela td:first-child { position: sticky; left: 0; z-index: 1; background: var(--bg-secondary); }
+.cart-tabela tbody tr:hover td:first-child { background: var(--bg-primary); }
+.cart-nome { max-width: 170px; overflow: hidden; text-overflow: ellipsis; }
+.cart-editar { display: inline-flex; padding: 9px; border: none; border-radius: 8px; background: none; color: var(--text-muted); }
+.cart-editar:hover { background: var(--bg-tertiary); color: var(--text-primary); }
+.cart-ativos > .ui-nota { margin-top: 12px; }
+
+.cart-concentracao { display: flex; flex-direction: column; gap: 10px; margin-bottom: 14px; }
+.cart-concentracao div { display: flex; justify-content: space-between; gap: 12px; font-size: .9rem; }
+.cart-concentracao dt { color: var(--text-secondary); }
+.cart-concentracao dd { font-weight: 700; text-align: right; }
+
+.cart-lidas { font-size: .88rem; background: var(--bg-primary); border-radius: 10px; padding: 12px 14px; }
+.cart-lidas ul { list-style: none; margin-top: 8px; max-height: 160px; overflow-y: auto; display: flex; flex-direction: column; gap: 4px; color: var(--text-secondary); }
+.cart-lidas b { color: var(--text-primary); display: inline-block; min-width: 72px; }
+
+.cart-metas { display: grid; gap: 10px; grid-template-columns: repeat(auto-fill, minmax(185px, 1fr)); }
+.cart-meta { display: flex; align-items: center; gap: 6px; padding: 6px 12px; border: 1px solid var(--border-color); border-radius: 10px; font-weight: 700; font-size: .9rem; }
+.cart-meta:focus-within { border-color: var(--ai-accent); }
+.cart-meta > span:first-child { flex: 1; }
+.cart-meta small { display: block; font-weight: 400; font-size: .74rem; color: var(--text-muted); }
+.cart-meta input { width: 62px; padding: 8px 4px; border: none; outline: none; background: none; text-align: right; font-weight: 700; }
+.cart-meta input::placeholder { color: var(--text-muted); font-weight: 400; }
+.cart-soma { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; font-size: .88rem; }
+.cart-aporte { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 12px; }
+.cart-aporte .ui-campo { width: 220px; }
+.cart-aporte .ui-botao { min-height: 45px; }
+.cart-resultado { margin-top: 20px; display: flex; flex-direction: column; gap: 14px; }
+
+@media (max-width: 900px) {
+  .cart-meta input { font-size: 16px; }
+}
+
+/* Divisão da carteira: tipo e concentração de um lado, setores do outro. */
+.cart-divisao { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr)); gap: 20px; align-items: start; }
+.cart-divisao > div { display: flex; flex-direction: column; gap: 20px; }
+
+/* No celular a tabela mostra só o que se confere todo dia; deitado ou no computador, tudo. */
+.cart-estreito { display: none; }
+@media (max-width: 640px) {
+  .cart-tabela .cart-largo { display: none; }
+  .cart-tabela .cart-estreito { display: block; }
+  .cart-tabela .ui-tabela { font-size: .84rem; }
+  .cart-tabela :is(th, td) { padding-inline: 5px; }
+  .cart-tabela :is(th, td):first-child { padding-left: 0; }
+  .cart-tabela :is(th, td):last-child { padding-right: 0; }
+}

@@ -1,0 +1,3 @@
+# Testes: pip install -r agent/requirements-dev.txt && python -m pytest tests
+-r requirements.txt
+pytest

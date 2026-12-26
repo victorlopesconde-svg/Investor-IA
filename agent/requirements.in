@@ -1,0 +1,37 @@
+# Dependências diretas do servidor. Depois de mudar aqui, gere de novo o requirements.txt:
+#   uv pip compile agent/requirements.in --universal --python-version 3.12 -o agent/requirements.txt
+agno==2.9.0          # a 3.x muda a API do Agent
+groq==1.7.0
+openai==3.76.0
+google-genai==3.12.0
+ollama==0.6.5
+ddgs==9.16.1
+
+fastapi==0.168.4
+uvicorn[standard]==0.58.0
+python-multipart==0.0.37
+slowapi==0.1.10
+httpx==0.29.0
+pydantic==2.14.4
+pydantic-settings
+python-dotenv
+apscheduler==3.11.4
+tzdata==2026.6
+
+psycopg[binary,pool]==3.3.10
+pyjwt==2.15.1
+bcrypt==5.1.0
+cryptography==51.0.1
+
+yfinance==1.9.0
+curl_cffi==0.17.1    # a conexão que o yfinance usa (market_data.py)
+pandas==3.1.2
+numpy==2.5.5
+
+# Leitura de documentos (doc_extract.py)
+pypdf==7.4.2
+python-docx==1.2.0
+python-pptx==1.0.2
+openpyxl==3.1.5
+defusedxml==0.7.1
+lxml==6.2.1
